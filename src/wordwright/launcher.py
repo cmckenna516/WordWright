@@ -31,6 +31,8 @@ from .theme import theme_for
 class LauncherWindow:
     """Wordwright's compact, old-school desktop launcher."""
 
+    _MEMORY_PAGE_LIMIT = 200
+
     _BACKGROUND = "#171919"
     _SIDEBAR = "#121414"
     _TITLEBAR = "#242624"
@@ -359,8 +361,8 @@ class LauncherWindow:
             page,
             "Optional local memory",
             "Keep every transcription when you choose",
-            "Memory is off by default. When it is on, Wordwright saves one plain Markdown "
-            "file per transcription in the folder you select before it types at the cursor.",
+            "Memory is off by default. When it is on, Wordwright immediately appends each "
+            "transcription to a plain daily Markdown file before typing at the cursor.",
         )
 
         destination = tk.Frame(page, bg=self._BACKGROUND)
@@ -483,6 +485,15 @@ class LauncherWindow:
             activebackground=self._PANEL_ACTIVE,
         )
         date_menu.pack(side="left", padx=(6, 0))
+        self._memory_result_note = tk.Label(
+            page,
+            text="",
+            bg=self._BACKGROUND,
+            fg=self._MUTED,
+            anchor="w",
+            font=("Courier New", 7),
+        )
+        self._memory_result_note.pack(fill="x", pady=(0, 4))
 
         browser = tk.Frame(page, bg=self._BACKGROUND)
         browser.pack(fill="both", expand=True)
@@ -739,13 +750,27 @@ class LauncherWindow:
             cutoff = today - timedelta(days=6)
         elif selected_range == "Last 30 days":
             cutoff = today - timedelta(days=29)
-        self._visible_memory_entries = []
+        matches: list[MemoryEntry] = []
         for entry in self._memory_entries:
             if cutoff is not None and entry.captured_at.astimezone().date() < cutoff:
                 continue
-            if query and query not in entry.text.casefold() and query not in entry.path.name.casefold():
+            if query and query not in entry.path.name.casefold() and query not in self._memory.text(
+                entry
+            ).casefold():
                 continue
-            self._visible_memory_entries.append(entry)
+            matches.append(entry)
+        self._visible_memory_entries = matches[: self._MEMORY_PAGE_LIMIT]
+        if len(matches) > self._MEMORY_PAGE_LIMIT:
+            self._memory_result_note.configure(
+                text=(
+                    f"Showing the newest {self._MEMORY_PAGE_LIMIT} of {len(matches):,} matches. "
+                    "Search and date filters scan the library only when requested."
+                )
+            )
+        else:
+            self._memory_result_note.configure(
+                text=f"{len(matches):,} transcription{'s' if len(matches) != 1 else ''}"
+            )
         self._memory_list.delete(0, "end")
         labels = memory_folder_labels(self._settings.snapshot().memory_folders)
         multiple = len(labels) > 1
@@ -790,7 +815,7 @@ class LauncherWindow:
         )
         self._memory_preview.configure(state="normal")
         self._memory_preview.delete("1.0", "end")
-        self._memory_preview.insert("1.0", entry.text)
+        self._memory_preview.insert("1.0", self._memory.text(entry))
         self._memory_preview.configure(state="disabled")
 
     def _clear_memory_preview(self) -> None:
@@ -804,7 +829,7 @@ class LauncherWindow:
         if entry is None:
             return
         self._root.clipboard_clear()
-        self._root.clipboard_append(entry.text)
+        self._root.clipboard_append(self._memory.text(entry))
         self._memory_preview_title.configure(text="Copied transcription to the clipboard")
 
     def _open_memory_folder(self) -> None:
