@@ -18,8 +18,8 @@ your PC.
   it's listening; it never takes focus from the app you're typing in.
 - **Uses the microphone you choose.** Keep following the Windows default, or
   give Wordwright its own preferred headset, AirPods, or other input device.
-- **Remembers only when asked.** Turn on Memory to save each completed
-  transcription as a plain Markdown file you can browse, search, and reuse.
+- **Remembers only when asked.** Turn on Memory to append each completed
+  transcription to a plain daily Markdown journal you can browse, search, and reuse.
 
 ## Quickstart
 
@@ -68,17 +68,21 @@ unavailable instead of silently listening through a different microphone. Use
 ### Optional Memory
 
 Memory is off until you select a folder. While it is on, Wordwright saves each
-completed transcription before attempting to type it. Files are written
-directly into the selected folder with timestamp-only names such as
-`2026-12-03 14-25-30.md`. They are ordinary Markdown with small metadata fields
-for capture time, speaking duration, and word count, so they work in Obsidian,
-Explorer, and text editors without Wordwright.
+completed transcription before attempting to type it. Each dictation is
+appended immediately to the selected folder's daily file, such as
+`2026-12-03.md`, under its own timestamped heading. The files are ordinary
+Markdown with small metadata markers for capture time, speaking duration, and
+word count, so they work in Obsidian, Explorer, and text editors without
+Wordwright.
 
 The Memory page is read-only: it searches, filters, previews, and copies your
 files but never edits or deletes them. It reports dictation count, word count,
-minutes spoken, and speaking rate. External edits and user-created subfolders
-are picked up on refresh. Optional Auto Archive moves old root-level notes into
-an `Archive` folder; it is off by default and never deletes or compresses files.
+minutes spoken, and speaking rate only when the Memory page is opened. It reads
+transcript bodies only for preview, copy, or an explicit search and initially
+lists at most the latest 200 entries. There is no database, background index,
+file watcher, or network processing. User-created subfolders are picked up on
+refresh. Optional Auto Archive moves complete old daily files into an `Archive`
+folder; it is off by default and never deletes or compresses files.
 
 You can remember several destinations and switch among them from the Memory
 page or tray menu. Choosing **Memory off** stops all transcript writes. If text

@@ -9,28 +9,33 @@ from wordwright.memory import TranscriptMemory
 
 
 class TranscriptMemoryTests(unittest.TestCase):
-    def test_saves_one_plain_markdown_file_per_transcription(self) -> None:
+    def test_appends_each_transcription_to_one_daily_markdown_file(self) -> None:
         moment = datetime(2026, 12, 3, 14, 25, 30, tzinfo=timezone.utc)
         memory = TranscriptMemory(now=lambda: moment)
         with tempfile.TemporaryDirectory() as directory:
-            path = memory.save(directory, "Testing one, two, three.", 12.5)
+            first = memory.save(directory, "Testing one, two, three.", 12.5)
+            second = memory.save(directory, "A short follow-up.", 3)
+            path = first
             contents = path.read_text(encoding="utf-8")
 
-        self.assertEqual(path.name, "2026-12-03 14-25-30.md")
-        self.assertIn("wordwright: true", contents)
-        self.assertIn("duration_seconds: 12.500", contents)
-        self.assertIn("word_count: 4", contents)
-        self.assertTrue(contents.endswith("Testing one, two, three.\n"))
+        self.assertEqual(first, second)
+        self.assertEqual(path.name, "2026-12-03.md")
+        self.assertEqual(contents.count("# Thursday, December 3, 2026"), 1)
+        self.assertEqual(contents.count("<!-- wordwright-entry:"), 2)
+        self.assertIn("Testing one, two, three.", contents)
+        self.assertIn("A short follow-up.", contents)
 
-    def test_same_second_uses_a_collision_safe_name(self) -> None:
+    def test_entries_remain_individual_inside_the_daily_file(self) -> None:
         moment = datetime(2026, 12, 3, 14, 25, 30, tzinfo=timezone.utc)
         memory = TranscriptMemory(now=lambda: moment)
         with tempfile.TemporaryDirectory() as directory:
-            first = memory.save(directory, "First", 1)
-            second = memory.save(directory, "Second", 1)
+            memory.save(directory, "First", 1)
+            memory.save(directory, "Second", 2)
+            entries = memory.entries([directory])
+            texts = [memory.text(entry) for entry in entries]
 
-        self.assertEqual(first.name, "2026-12-03 14-25-30.md")
-        self.assertEqual(second.name, "2026-12-03 14-25-30-2.md")
+        self.assertEqual(len(entries), 2)
+        self.assertCountEqual(texts, ["First", "Second"])
 
     def test_requires_an_existing_selected_folder(self) -> None:
         memory = TranscriptMemory()
@@ -47,19 +52,32 @@ class TranscriptMemoryTests(unittest.TestCase):
 
             self.assertEqual(memory.entries([folder]), [])
 
-    def test_external_text_edits_are_reflected(self) -> None:
+    def test_save_never_appends_to_an_unrelated_obsidian_daily_note(self) -> None:
+        moment = datetime(2026, 12, 3, 14, 25, 30, tzinfo=timezone.utc)
+        memory = TranscriptMemory(now=lambda: moment)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            unrelated = root / "2026-12-03.md"
+            unrelated.write_text("# Personal daily note\n", encoding="utf-8")
+
+            saved = memory.save(root, "Wordwright text", 2)
+
+            self.assertEqual(saved.name, "2026-12-03 Wordwright.md")
+            self.assertEqual(
+                unrelated.read_text(encoding="utf-8"), "# Personal daily note\n"
+            )
+
+    def test_preview_loads_text_lazily(self) -> None:
         moment = datetime(2026, 12, 3, 14, 25, 30, tzinfo=timezone.utc)
         memory = TranscriptMemory(now=lambda: moment)
         with tempfile.TemporaryDirectory() as directory:
             path = memory.save(directory, "Original words", 30)
-            contents = path.read_text(encoding="utf-8").replace(
-                "Original words", "A longer externally edited transcription"
-            )
-            path.write_text(contents, encoding="utf-8")
             entry = memory.entries([directory])[0]
 
-        self.assertEqual(entry.text, "A longer externally edited transcription")
-        self.assertEqual(entry.word_count, 5)
+            self.assertIsNone(entry.inline_text)
+            self.assertIsNotNone(entry.body_start)
+            self.assertEqual(memory.text(entry), "Original words")
+            self.assertTrue(path.exists())
 
     def test_stats_include_speaking_rate(self) -> None:
         moment = datetime(2026, 12, 3, 14, 25, 30, tzinfo=timezone.utc)
@@ -98,7 +116,39 @@ class TranscriptMemoryTests(unittest.TestCase):
             self.assertEqual(moved, 1)
             self.assertFalse(original.exists())
             self.assertTrue(archived.exists())
-            self.assertEqual(memory.entries([root])[0].text, "Keep this forever")
+            self.assertEqual(memory.text(memory.entries([root])[0]), "Keep this forever")
+
+    def test_reads_v050_one_file_per_transcription_notes(self) -> None:
+        memory = TranscriptMemory()
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "2026-12-03 14-25-30.md"
+            path.write_text(
+                "---\n"
+                "wordwright: true\n"
+                "captured_at: 2026-12-03T14:25:30+00:00\n"
+                "duration_seconds: 5.000\n"
+                "word_count: 3\n"
+                "---\n\n"
+                "An older note\n",
+                encoding="utf-8",
+            )
+
+            entries = memory.entries([directory])
+
+        self.assertEqual(len(entries), 1)
+        self.assertEqual(memory.text(entries[0]), "An older note")
+
+    def test_auto_archive_never_moves_unrelated_obsidian_daily_notes(self) -> None:
+        memory = TranscriptMemory()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            unrelated = root / "2026-01-01.md"
+            unrelated.write_text("# My ordinary Obsidian daily note\n", encoding="utf-8")
+
+            moved = memory.archive_older_than(root, 30, today=date(2026, 3, 1))
+
+            self.assertEqual(moved, 0)
+            self.assertTrue(unrelated.exists())
 
 
 if __name__ == "__main__":

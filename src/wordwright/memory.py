@@ -1,18 +1,27 @@
-"""Optional, local transcript memory stored as plain Markdown files.
+"""Private, efficient transcript memory stored as plain daily Markdown.
 
-Memory is deliberately file-first: every completed dictation becomes one
-Markdown file in a folder selected by the user.  The files are the source of
-truth and remain useful in Explorer, Obsidian, or any text editor without
-Wordwright running.
+Wordwright appends each completed dictation immediately to one file per day.
+The scanner reads only entry metadata until the user previews or searches the
+text, so the feature stays quiet while dictation is running and lightweight as
+the library grows. No database, background watcher, or network service is
+used; the Markdown files remain the source of truth.
 """
 
 from __future__ import annotations
 
-import os
+import json
+import re
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Callable, Iterable
+
+
+_ENTRY_PREFIX = b"<!-- wordwright-entry: "
+_ENTRY_SUFFIX = b" -->"
+_DAILY_FILE = re.compile(
+    r"^(\d{4})-(\d{2})-(\d{2})(?: Wordwright(?:-\d+)?)?\.md$"
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -21,7 +30,9 @@ class MemoryEntry:
     captured_at: datetime
     duration_seconds: float
     word_count: int
-    text: str
+    body_start: int | None = None
+    body_end: int | None = None
+    inline_text: str | None = None
 
     @property
     def words_per_minute(self) -> float:
@@ -56,7 +67,7 @@ class MemoryStats:
 
 
 class TranscriptMemory:
-    """Write and read Wordwright Markdown notes in user-selected folders."""
+    """Append, browse, and summarize Wordwright's Markdown memory."""
 
     def __init__(self, now: Callable[[], datetime] | None = None) -> None:
         self._now = now or (lambda: datetime.now().astimezone())
@@ -72,28 +83,40 @@ class TranscriptMemory:
         moment = self._now()
         if moment.tzinfo is None:
             moment = moment.astimezone()
-        path = self._available_path(folder, moment.strftime("%Y-%m-%d %H-%M-%S"))
-        word_count = len(body.split())
+        path = self._daily_path(folder, moment.date())
         duration = max(0.0, float(audio_seconds))
-        contents = (
-            "---\n"
-            "wordwright: true\n"
-            f"captured_at: {moment.isoformat(timespec='seconds')}\n"
-            f"duration_seconds: {duration:.3f}\n"
-            f"word_count: {word_count}\n"
-            "---\n\n"
-            f"{body}\n"
+        words = len(body.split())
+        metadata = json.dumps(
+            {
+                "captured_at": moment.isoformat(timespec="seconds"),
+                "duration_seconds": round(duration, 3),
+                "word_count": words,
+            },
+            ensure_ascii=True,
+            separators=(",", ":"),
         )
-        temporary = path.with_name(f".{path.name}.{os.getpid()}.tmp")
-        try:
-            temporary.write_text(contents, encoding="utf-8", newline="\n")
-            os.replace(temporary, path)
-        finally:
-            try:
-                temporary.unlink(missing_ok=True)
-            except OSError:
-                pass
+        block = (
+            f"<!-- wordwright-entry: {metadata} -->\n"
+            f"## {moment:%H:%M:%S} · {self._format_duration(duration)} · "
+            f"{words} word{'' if words == 1 else 's'}\n\n"
+            f"{body}\n\n"
+        ).encode("utf-8")
+        header = (
+            f"# {moment:%A, %B} {moment.day}, {moment.year}\n\n".encode("utf-8")
+            if not path.exists()
+            else b""
+        )
+        # A single append per dictation keeps the hot path short and prevents
+        # entries from interleaving. Wordwright's single-instance guard means
+        # there is only one writer for its own files.
+        with path.open("ab") as handle:
+            handle.write(header + block)
         return path
+
+    @staticmethod
+    def _format_duration(seconds: float) -> str:
+        total = max(0, int(round(seconds)))
+        return f"{total // 60}:{total % 60:02d}"
 
     @staticmethod
     def _available_path(folder: Path, stem: str) -> Path:
@@ -105,8 +128,90 @@ class TranscriptMemory:
         return candidate
 
     @staticmethod
-    def read(path: Path | str) -> MemoryEntry | None:
-        path = Path(path)
+    def _is_wordwright_daily(path: Path) -> bool:
+        try:
+            with path.open("rb") as handle:
+                return _ENTRY_PREFIX in handle.read(2048)
+        except OSError:
+            return False
+
+    def _daily_path(self, folder: Path, day: date) -> Path:
+        """Avoid modifying an unrelated Obsidian daily note with the same date."""
+
+        primary = folder / f"{day.isoformat()}.md"
+        if not primary.exists() or self._is_wordwright_daily(primary):
+            return primary
+        stem = f"{day.isoformat()} Wordwright"
+        suffix = 1
+        while True:
+            candidate = folder / f"{stem}{'' if suffix == 1 else f'-{suffix}'}.md"
+            if not candidate.exists() or self._is_wordwright_daily(candidate):
+                return candidate
+            suffix += 1
+
+    @staticmethod
+    def _metadata(raw: bytes) -> tuple[datetime, float, int] | None:
+        line = raw.strip()
+        if not line.startswith(_ENTRY_PREFIX) or not line.endswith(_ENTRY_SUFFIX):
+            return None
+        try:
+            payload = json.loads(line[len(_ENTRY_PREFIX) : -len(_ENTRY_SUFFIX)])
+            captured = datetime.fromisoformat(str(payload["captured_at"]))
+            duration = max(0.0, float(payload["duration_seconds"]))
+            words = max(0, int(payload["word_count"]))
+        except (KeyError, TypeError, ValueError, json.JSONDecodeError):
+            return None
+        return captured, duration, words
+
+    def _daily_entries(self, path: Path) -> list[MemoryEntry]:
+        result: list[MemoryEntry] = []
+        current: tuple[datetime, float, int] | None = None
+        body_start: int | None = None
+        try:
+            with path.open("rb") as handle:
+                while True:
+                    position = handle.tell()
+                    line = handle.readline()
+                    if not line:
+                        if current is not None and body_start is not None:
+                            result.append(
+                                MemoryEntry(
+                                    path,
+                                    current[0],
+                                    current[1],
+                                    current[2],
+                                    body_start,
+                                    position,
+                                )
+                            )
+                        break
+                    metadata = self._metadata(line)
+                    if metadata is None:
+                        continue
+                    if current is not None and body_start is not None:
+                        result.append(
+                            MemoryEntry(
+                                path,
+                                current[0],
+                                current[1],
+                                current[2],
+                                body_start,
+                                position,
+                            )
+                        )
+                    current = metadata
+                    # Skip the readable heading and blank line before the body.
+                    handle.readline()
+                    handle.readline()
+                    body_start = handle.tell()
+        except OSError:
+            return []
+        return result
+
+    @staticmethod
+    def _legacy_entry(path: Path) -> MemoryEntry | None:
+        """Read v0.5.0's one-file-per-transcription format."""
+
         try:
             raw = path.read_text(encoding="utf-8", errors="replace")
         except OSError:
@@ -125,18 +230,34 @@ class TranscriptMemory:
         if metadata.get("wordwright", "").casefold() != "true":
             return None
         try:
-            captured_at = datetime.fromisoformat(metadata["captured_at"])
+            captured = datetime.fromisoformat(metadata["captured_at"])
             duration = max(0.0, float(metadata["duration_seconds"]))
+            recorded_words = max(0, int(metadata.get("word_count", "0")))
         except (KeyError, TypeError, ValueError):
             return None
         text = body.strip()
+        return MemoryEntry(
+            path,
+            captured,
+            duration,
+            len(text.split()) if text else recorded_words,
+            inline_text=text,
+        )
+
+    def text(self, entry: MemoryEntry) -> str:
+        """Load a transcript body only when preview or search needs it."""
+
+        if entry.inline_text is not None:
+            return entry.inline_text
+        if entry.body_start is None or entry.body_end is None:
+            return ""
         try:
-            recorded_words = max(0, int(metadata.get("word_count", "0")))
-        except ValueError:
-            recorded_words = 0
-        # External edits are expected. Reflect them in the browser and stats.
-        word_count = len(text.split()) if text else recorded_words
-        return MemoryEntry(path, captured_at, duration, word_count, text)
+            with entry.path.open("rb") as handle:
+                handle.seek(entry.body_start)
+                raw = handle.read(max(0, entry.body_end - entry.body_start))
+        except OSError:
+            return ""
+        return raw.decode("utf-8", errors="replace").strip()
 
     def entries(self, folders: Iterable[Path | str]) -> list[MemoryEntry]:
         entries: list[MemoryEntry] = []
@@ -155,9 +276,12 @@ class TranscriptMemory:
                     if resolved in seen:
                         continue
                     seen.add(resolved)
-                    entry = self.read(path)
-                    if entry is not None:
-                        entries.append(entry)
+                    if self._is_wordwright_daily(path):
+                        entries.extend(self._daily_entries(path))
+                    else:
+                        legacy = self._legacy_entry(path)
+                        if legacy is not None:
+                            entries.append(legacy)
             except OSError:
                 continue
         entries.sort(key=lambda item: item.captured_at, reverse=True)
@@ -183,10 +307,11 @@ class TranscriptMemory:
         days: int,
         today: date | None = None,
     ) -> int:
-        """Move old root-level Wordwright notes into ``Archive``.
+        """Move old root-level Wordwright files into ``Archive``.
 
-        This never deletes or compresses notes, and it deliberately leaves
-        user-created subfolders alone.
+        Daily files move as a whole. Legacy v0.5.0 notes remain supported.
+        Nothing is deleted or compressed, and user-created subfolders are left
+        alone.
         """
 
         folder = Path(folder)
@@ -196,8 +321,19 @@ class TranscriptMemory:
         archive = folder / "Archive"
         moved = 0
         for path in list(folder.glob("*.md")):
-            entry = self.read(path)
-            if entry is None or entry.captured_at.astimezone().date() >= cutoff:
+            match = _DAILY_FILE.match(path.name)
+            file_day: date | None = None
+            if match:
+                try:
+                    if self._is_wordwright_daily(path):
+                        file_day = date(*(int(part) for part in match.groups()))
+                except ValueError:
+                    file_day = None
+            else:
+                legacy = self._legacy_entry(path)
+                if legacy is not None:
+                    file_day = legacy.captured_at.astimezone().date()
+            if file_day is None or file_day >= cutoff:
                 continue
             archive.mkdir(exist_ok=True)
             destination = self._available_path(archive, path.stem)

@@ -93,9 +93,11 @@ state, the shortcut, and the active model.
 - Recorded audio is held in memory only and never retained.
 - Settings, models, and logs (without transcript text) live under
   `%LOCALAPPDATA%\Wordwright`.
-- Memory is off by default. When enabled, it writes one plain Markdown file per
-  completed transcription to a user-selected folder. The files remain the
-  source of truth and can be managed with Explorer, Obsidian, or another tool.
+- Memory is off by default. When enabled, it immediately appends completed
+  transcriptions to one plain Markdown file per day in a user-selected folder.
+  The files remain the source of truth and can be managed with Explorer,
+  Obsidian, or another tool. There is no transcript database, background index,
+  file watcher, or network processing.
 
 ## Feature roadmap
 
@@ -119,9 +121,9 @@ supported product.
 - Optional per-user launch at Windows sign-in, with a compact startup mode.
 - A selectable microphone input that can follow the Windows default or stay on
   one preferred device.
-- Optional local Memory with multiple remembered destinations, timestamped
-  Markdown files, read-only search and preview, basic totals and speaking rate,
-  and non-destructive Auto Archive.
+- Optional local Memory with multiple remembered destinations, lightweight
+  daily Markdown journals, lazy transcript loading, read-only search and
+  preview, basic totals and speaking rate, and non-destructive Auto Archive.
 
 ### Next
 

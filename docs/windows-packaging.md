@@ -57,7 +57,7 @@ Install Inno Setup 6, then run:
 Outputs:
 
 - `dist\Wordwright\Wordwright.exe`: unpacked application build
-- `release\Wordwright-Setup-0.5.0.exe`: installer for testers
+- `release\Wordwright-Setup-0.5.1.exe`: installer for testers
 
 The installer is per-user and does not require elevation. The speech model,
 settings, and diagnostic logs remain under `%LOCALAPPDATA%\Wordwright`, so an
@@ -76,9 +76,9 @@ Before publishing a build:
 5. With Memory off, complete a dictation and confirm no transcript file is
    written. Focus a non-editable window and confirm the text is recoverable
    from the clipboard.
-6. Add a Memory folder, dictate once, and confirm a timestamped Markdown file
-   appears before the text is inserted. Preview and copy it from the Memory
-   page, then switch Memory off from the tray menu.
+6. Add a Memory folder, dictate twice, and confirm both entries are appended to
+   the same daily Markdown file before text insertion. Preview and copy each
+   entry separately from the Memory page, then switch Memory off from the tray.
 7. Add a second Memory folder and confirm new dictations go only to the active
    destination. Confirm forgetting a folder never deletes its files.
 8. If Auto Archive is tested, use old sample notes and confirm they move into
@@ -102,11 +102,11 @@ version tag is pushed. Before tagging, update the matching version in
 merge the tested change into `main`.
 
 ```powershell
-git tag v0.5.0
-git push origin v0.5.0
+git tag v0.5.1
+git push origin v0.5.1
 ```
 
-The workflow runs the unit tests, builds `Wordwright-Setup-0.5.0.exe`, creates
+The workflow runs the unit tests, builds `Wordwright-Setup-0.5.1.exe`, creates
 its SHA-256 checksum, and attaches both files to a GitHub Release. Testers
 should download the `.exe` from the latest Release and should not download
 GitHub's automatically generated source-code archives.
@@ -162,7 +162,7 @@ The first build creates `.packaging-venv`, downloads the project dependencies,
 and can take several minutes. A successful build produces:
 
 ```text
-release\Wordwright-Setup-0.5.0.exe
+release\Wordwright-Setup-0.5.1.exe
 ```
 
 ### 4. Install and verify the default
@@ -170,7 +170,7 @@ release\Wordwright-Setup-0.5.0.exe
 1. Quit any running Wordwright instance from its tray menu.
 2. Uninstall an older Wordwright build from **Settings → Apps → Installed
    apps** if one is present.
-3. Run `release\Wordwright-Setup-0.5.0.exe`. The unsigned test build may show
+3. Run `release\Wordwright-Setup-0.5.1.exe`. The unsigned test build may show
    the documented Unknown publisher warning.
 4. Let the installer launch Wordwright.
 5. Open **Settings → Windows**.
