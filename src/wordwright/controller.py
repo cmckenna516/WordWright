@@ -29,7 +29,9 @@ class AppController:
         async_runner: Callable[[Callable[[], None]], None] | None = None,
         monotonic: Callable[[], float] = time.monotonic,
         hotkey_label: Callable[[], str] = lambda: "Ctrl+Alt+Space",
+        save_transcript: Callable[[str, float], object] | None = None,
     ) -> None:
+        self._save_transcript = save_transcript
         self._hotkey_label = hotkey_label
         self._config = config
         self._recorder = recorder
@@ -262,6 +264,7 @@ class AppController:
             with self._state_lock:
                 if self._shutting_down:
                     return
+            saved = self._save(text, samples.size / self._config.sample_rate)
             delivery = self._inserter.deliver(text)
         except Exception as exc:
             LOGGER.exception("Unable to transcribe or type")
@@ -274,12 +277,30 @@ class AppController:
         if delivery is DeliveryResult.CLIPBOARD:
             self._set_state(AppState.CLIPBOARD)
             self._status.notify(
-                "No text field could take the transcript, so it was copied to the clipboard."
+                (
+                    "The transcription was saved to Memory and copied to the clipboard."
+                    if saved
+                    else "No text field could take the transcript, so it was copied to the clipboard."
+                )
             )
             self._return_to_idle_after(1.5, AppState.CLIPBOARD)
         else:
             self._set_state(AppState.SUCCESS)
             self._return_to_idle_after(1.5, AppState.SUCCESS)
+
+    def _save(self, text: str, audio_seconds: float) -> bool:
+        if self._save_transcript is None:
+            return False
+        try:
+            return bool(self._save_transcript(text, audio_seconds))
+        except Exception as exc:
+            # Never log the transcript body, only the failure type and message.
+            LOGGER.warning("Could not save to Memory (%s: %s)", type(exc).__name__, exc)
+            self._status.notify(
+                "Memory is on, but the selected folder is unavailable. "
+                "The transcription will still be typed or copied to the clipboard."
+            )
+            return False
 
     def _fail(
         self,

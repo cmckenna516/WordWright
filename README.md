@@ -8,7 +8,8 @@ your PC.
 <!-- TODO: add docs/media/demo.gif here: one 10-second dictation into a text box. -->
 
 - **Private.** Audio stays in memory and is discarded. Transcripts are never
-  logged, saved, or sent anywhere.
+  logged or sent anywhere. Optional **Memory** saves them only to folders you
+  choose on your own PC and is off by default.
 - **Learns your words.** Add names, products, and jargon on the **Speech** page
   so they're spelled your way.
 - **Fits your PC.** Wordwright picks a speech model for your hardware: the most
@@ -17,6 +18,8 @@ your PC.
   it's listening; it never takes focus from the app you're typing in.
 - **Uses the microphone you choose.** Keep following the Windows default, or
   give Wordwright its own preferred headset, AirPods, or other input device.
+- **Remembers only when asked.** Turn on Memory to save each completed
+  transcription as a plain Markdown file you can browse, search, and reuse.
 
 ## Quickstart
 
@@ -39,6 +42,9 @@ Press `Esc` while recording to cancel without typing anything.
 | Toggle hands-free dictation | Press `Ctrl+Shift+Space` once to start and again to stop |
 | Change either shortcut | **Settings** page → **Shortcuts** → pick keys → **Apply** |
 | Choose a microphone | **Settings** page → **Audio input** → choose Windows default or a specific device |
+| Save transcriptions locally | **Memory** page → **Add folder**; choose **Memory off** when you do not want files written |
+| Switch Memory folders | **Memory** page or tray menu → **Memory** → choose a remembered folder |
+| Find or copy an earlier transcription | **Memory** page → search or filter by date → select the file → **Copy** |
 | Start Wordwright with Windows | **Settings** page → **Windows** → enable **Start Wordwright when I sign in** |
 | Cancel a recording | `Esc` (Wordwright only listens for Esc while recording) |
 | Teach it your words | **Speech** page → one word or phrase per line → **Save words** |
@@ -58,6 +64,26 @@ Wordwright remembers a specifically selected microphone independently from the
 Windows default. If that device is disconnected, Wordwright reports that it is
 unavailable instead of silently listening through a different microphone. Use
 **Refresh** on the Settings page after connecting a new wired or Bluetooth input.
+
+### Optional Memory
+
+Memory is off until you select a folder. While it is on, Wordwright saves each
+completed transcription before attempting to type it. Files are written
+directly into the selected folder with timestamp-only names such as
+`2026-12-03 14-25-30.md`. They are ordinary Markdown with small metadata fields
+for capture time, speaking duration, and word count, so they work in Obsidian,
+Explorer, and text editors without Wordwright.
+
+The Memory page is read-only: it searches, filters, previews, and copies your
+files but never edits or deletes them. It reports dictation count, word count,
+minutes spoken, and speaking rate. External edits and user-created subfolders
+are picked up on refresh. Optional Auto Archive moves old root-level notes into
+an `Archive` folder; it is off by default and never deletes or compresses files.
+
+You can remember several destinations and switch among them from the Memory
+page or tray menu. Choosing **Memory off** stops all transcript writes. If text
+cannot be inserted while Memory is off, Wordwright keeps the current clipboard
+fallback so you can paste it yourself.
 
 ### Speech models
 

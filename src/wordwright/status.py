@@ -8,7 +8,7 @@ from typing import Callable, Any
 from PIL import Image, ImageDraw
 
 from .overlay import RecordingOverlay
-from .settings import SettingsStore
+from .settings import SettingsStore, memory_folder_labels, same_folder
 from .sounds import SoundPlayer
 from .state import AppState
 from .startup import StartupRegistration
@@ -113,6 +113,10 @@ class TrayStatus:
                 pystray.MenuItem(self._menu_status, None, enabled=False),
                 pystray.Menu.SEPARATOR,
                 pystray.MenuItem(
+                    "Memory",
+                    pystray.Menu(self._memory_destination_items),
+                ),
+                pystray.MenuItem(
                     "Show overlay at all times",
                     self._toggle_overlay_visibility,
                     checked=self._overlay_checked,
@@ -214,6 +218,66 @@ class TrayStatus:
     def _overlay_checked(self, item: Any) -> bool:
         del item
         return self._settings.snapshot().show_overlay_always
+
+    def _memory_destination_items(self) -> list[Any]:
+        """Quickly choose a remembered folder or turn Memory off."""
+
+        pystray = self._pystray
+        settings = self._settings.snapshot()
+        labels = memory_folder_labels(settings.memory_folders)
+        items = [
+            pystray.MenuItem(
+                "Off — don't save",
+                lambda icon, item: self._choose_memory_destination(None),
+                checked=lambda item: self._settings.snapshot().memory_folder is None,
+                radio=True,
+            )
+        ]
+        for folder in settings.memory_folders:
+            label = labels[folder]
+            if not Path(folder).is_dir():
+                label += " (not found)"
+            items.append(
+                pystray.MenuItem(
+                    label,
+                    lambda icon, item, selected=folder: self._choose_memory_destination(
+                        selected
+                    ),
+                    checked=lambda item, selected=folder: self._is_memory_destination(
+                        selected
+                    ),
+                    radio=True,
+                )
+            )
+        items.append(pystray.Menu.SEPARATOR)
+        items.append(
+            pystray.MenuItem(
+                "Open Memory…",
+                lambda icon, item: self._open_memory(),
+            )
+        )
+        return items
+
+    def _is_memory_destination(self, folder: str) -> bool:
+        active = self._settings.snapshot().memory_folder
+        return active is not None and same_folder(active, folder)
+
+    def _choose_memory_destination(self, folder: str | None) -> None:
+        self._settings.set_memory_destination(folder)
+        if self._overlay is not None:
+            self._overlay.settings_changed()
+        self._icon.update_menu()
+        if folder is None:
+            self.notify("Memory is off. Transcriptions are not written to disk.")
+        else:
+            label = memory_folder_labels(
+                self._settings.snapshot().memory_folders
+            ).get(folder, folder)
+            self.notify(f"Memory is on. Saving transcriptions to {label}.")
+
+    def _open_memory(self) -> None:
+        if self._overlay is not None:
+            self._overlay.show_launcher("memory")
 
     def _toggle_overlay_visibility(self, icon: Any, item: Any) -> None:
         del icon, item

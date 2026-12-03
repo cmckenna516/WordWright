@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import ctypes
 import os
+import subprocess
 import tkinter as tk
+from datetime import date, timedelta
 from pathlib import Path
 from tkinter import filedialog
 from typing import Callable
@@ -18,7 +20,8 @@ from .hotkeys import (
     parse_hold_hotkey,
     parse_hotkey,
 )
-from .settings import SettingsStore, parse_vocabulary
+from .memory import MemoryEntry, Totals, TranscriptMemory
+from .settings import SettingsStore, memory_folder_labels, parse_vocabulary
 from .sounds import SoundPlayer
 from .state import AppState
 from .startup import StartupRegistration
@@ -64,6 +67,9 @@ class LauncherWindow:
         self._on_settings_changed = on_settings_changed
         self._on_model_changed = on_model_changed or (lambda: None)
         self._model_explainer = model_explainer or (lambda: "")
+        self._memory = TranscriptMemory()
+        self._memory_entries: list[MemoryEntry] = []
+        self._visible_memory_entries: list[MemoryEntry] = []
         self._state = AppState.LOADING.value
         self._pages: dict[str, tk.Frame] = {}
         self._nav_buttons: dict[str, tk.Button] = {}
@@ -122,6 +128,7 @@ class LauncherWindow:
         for key, label, glyph in (
             ("dictate", "Dictate", "●"),
             ("speech", "Speech", "✎"),
+            ("memory", "Memory", "▤"),
             ("settings", "Settings", "⚙"),
         ):
             button = tk.Button(
@@ -164,6 +171,7 @@ class LauncherWindow:
         content.grid_columnconfigure(0, weight=1)
         self._pages["dictate"] = self._build_dictate(content)
         self._pages["speech"] = self._build_speech(content)
+        self._pages["memory"] = self._build_memory(content)
         self._pages["settings"] = self._build_settings(content)
         for page in self._pages.values():
             page.grid(row=0, column=0, sticky="nsew")
@@ -344,6 +352,473 @@ class LauncherWindow:
                 highlightbackground="#4b4d46",
                 highlightthickness=1,
             ).pack(side="left")
+
+    def _build_memory(self, parent: tk.Widget) -> tk.Frame:
+        page = self._page(parent)
+        self._heading(
+            page,
+            "Optional local memory",
+            "Keep every transcription when you choose",
+            "Memory is off by default. When it is on, Wordwright saves one plain Markdown "
+            "file per transcription in the folder you select before it types at the cursor.",
+        )
+
+        destination = tk.Frame(page, bg=self._BACKGROUND)
+        destination.pack(fill="x", pady=(14, 0))
+        tk.Label(
+            destination,
+            text="Save new transcriptions to",
+            bg=self._BACKGROUND,
+            fg=self._TEXT,
+            font=("Trebuchet MS", 9),
+        ).pack(side="left")
+        tk.Button(
+            destination,
+            text="+ Add folder…",
+            command=self._add_memory_folder,
+            bg=self._PANEL,
+            fg=self._TEXT,
+            activebackground=self._PANEL_ACTIVE,
+            activeforeground=self._TEXT,
+            bd=0,
+            padx=9,
+            pady=5,
+            font=("Courier New", 8),
+        ).pack(side="right", padx=(6, 0))
+        tk.Button(
+            destination,
+            text="Forget",
+            command=self._forget_memory_folder,
+            bg=self._PANEL,
+            fg=self._MUTED,
+            activebackground=self._PANEL_ACTIVE,
+            activeforeground=self._TEXT,
+            bd=0,
+            padx=9,
+            pady=5,
+            font=("Courier New", 8),
+        ).pack(side="right", padx=(6, 0))
+        self._memory_destination_display = tk.StringVar(value="Memory off")
+        self._memory_destination_menu = tk.OptionMenu(
+            destination,
+            self._memory_destination_display,
+            "Memory off",
+        )
+        self._memory_destination_menu.configure(
+            width=27,
+            anchor="e",
+            bg=self._PANEL,
+            fg=self._TEXT,
+            activebackground=self._PANEL_ACTIVE,
+            activeforeground=self._TEXT,
+            highlightthickness=0,
+            bd=0,
+            font=("Courier New", 8),
+        )
+        self._memory_destination_menu["menu"].configure(
+            bg=self._PANEL,
+            fg=self._TEXT,
+            activebackground=self._PANEL_ACTIVE,
+        )
+        self._memory_destination_menu.pack(side="right")
+        self._memory_status = tk.Label(
+            page,
+            text="",
+            bg=self._BACKGROUND,
+            fg=self._MUTED,
+            justify="left",
+            wraplength=590,
+            font=("Courier New", 8),
+        )
+        self._memory_status.pack(anchor="w", pady=(5, 0))
+
+        controls = tk.Frame(page, bg=self._BACKGROUND)
+        controls.pack(fill="x", pady=(12, 6))
+        self._memory_search = tk.Entry(
+            controls,
+            bg=self._PANEL,
+            fg=self._TEXT,
+            insertbackground=self._TEXT,
+            relief="flat",
+            font=("Trebuchet MS", 9),
+        )
+        self._memory_search.pack(side="left", fill="x", expand=True, ipady=5)
+        self._memory_search.bind("<Return>", lambda event: self._filter_memory_entries())
+        tk.Button(
+            controls,
+            text="Search",
+            command=self._filter_memory_entries,
+            bg=self._ACCENT,
+            fg="#1b160b",
+            activebackground="#e2bc66",
+            activeforeground="#1b160b",
+            bd=0,
+            padx=12,
+            pady=5,
+            font=("Trebuchet MS", 8, "bold"),
+        ).pack(side="left", padx=(6, 0))
+        self._memory_date_display = tk.StringVar(value="All dates")
+        date_menu = tk.OptionMenu(
+            controls,
+            self._memory_date_display,
+            "All dates",
+            "Today",
+            "Last 7 days",
+            "Last 30 days",
+            command=lambda value: self._filter_memory_entries(),
+        )
+        date_menu.configure(
+            width=12,
+            bg=self._PANEL,
+            fg=self._TEXT,
+            activebackground=self._PANEL_ACTIVE,
+            activeforeground=self._TEXT,
+            highlightthickness=0,
+            bd=0,
+            font=("Courier New", 8),
+        )
+        date_menu["menu"].configure(
+            bg=self._PANEL,
+            fg=self._TEXT,
+            activebackground=self._PANEL_ACTIVE,
+        )
+        date_menu.pack(side="left", padx=(6, 0))
+
+        browser = tk.Frame(page, bg=self._BACKGROUND)
+        browser.pack(fill="both", expand=True)
+        left = tk.Frame(browser, bg=self._PANEL, width=235)
+        left.pack(side="left", fill="y")
+        left.pack_propagate(False)
+        self._memory_list = tk.Listbox(
+            left,
+            bg=self._PANEL,
+            fg=self._BODY,
+            selectbackground=self._PANEL_ACTIVE,
+            selectforeground=self._TEXT,
+            activestyle="none",
+            borderwidth=0,
+            highlightthickness=0,
+            font=("Courier New", 8),
+        )
+        list_scroll = tk.Scrollbar(left, command=self._memory_list.yview)
+        self._memory_list.configure(yscrollcommand=list_scroll.set)
+        list_scroll.pack(side="right", fill="y")
+        self._memory_list.pack(side="left", fill="both", expand=True, padx=6, pady=6)
+        self._memory_list.bind("<<ListboxSelect>>", self._show_memory_entry)
+
+        right = tk.Frame(browser, bg=self._PANEL, padx=10, pady=8)
+        right.pack(side="left", fill="both", expand=True, padx=(8, 0))
+        self._memory_preview_title = tk.Label(
+            right,
+            text="Select a transcription",
+            bg=self._PANEL,
+            fg=self._ACCENT,
+            anchor="w",
+            font=("Courier New", 8, "bold"),
+        )
+        self._memory_preview_title.pack(fill="x")
+        preview_frame = tk.Frame(right, bg=self._PANEL)
+        preview_frame.pack(fill="both", expand=True, pady=(6, 0))
+        self._memory_preview = tk.Text(
+            preview_frame,
+            wrap="word",
+            bg=self._PANEL,
+            fg=self._BODY,
+            insertbackground=self._TEXT,
+            relief="flat",
+            borderwidth=0,
+            highlightthickness=0,
+            font=("Trebuchet MS", 9),
+            state="disabled",
+        )
+        preview_scroll = tk.Scrollbar(preview_frame, command=self._memory_preview.yview)
+        self._memory_preview.configure(yscrollcommand=preview_scroll.set)
+        preview_scroll.pack(side="right", fill="y")
+        self._memory_preview.pack(side="left", fill="both", expand=True)
+
+        actions = tk.Frame(page, bg=self._BACKGROUND)
+        actions.pack(fill="x", pady=(6, 0))
+        for label, command in (
+            ("Refresh", self._refresh_memory),
+            ("Open folder", self._open_memory_folder),
+            ("Copy", self._copy_memory_entry),
+        ):
+            tk.Button(
+                actions,
+                text=label,
+                command=command,
+                bg=self._PANEL,
+                fg=self._TEXT,
+                activebackground=self._PANEL_ACTIVE,
+                activeforeground=self._TEXT,
+                bd=0,
+                padx=10,
+                pady=4,
+                font=("Courier New", 8),
+            ).pack(side="left", padx=(0, 6))
+
+        self._memory_archive_var = tk.BooleanVar(value=False)
+        tk.Checkbutton(
+            actions,
+            text="Auto Archive",
+            variable=self._memory_archive_var,
+            command=self._save_memory_archive,
+            bg=self._BACKGROUND,
+            activebackground=self._BACKGROUND,
+            selectcolor=self._PANEL_ACTIVE,
+            fg=self._MUTED,
+            activeforeground=self._TEXT,
+            bd=0,
+            highlightthickness=0,
+            font=("Trebuchet MS", 8),
+        ).pack(side="right")
+        self._memory_archive_display = tk.StringVar(value="90 days")
+        archive_menu = tk.OptionMenu(
+            actions,
+            self._memory_archive_display,
+            "30 days",
+            "90 days",
+            "180 days",
+            "365 days",
+            command=lambda value: self._save_memory_archive(),
+        )
+        archive_menu.configure(
+            width=9,
+            bg=self._PANEL,
+            fg=self._TEXT,
+            activebackground=self._PANEL_ACTIVE,
+            activeforeground=self._TEXT,
+            highlightthickness=0,
+            bd=0,
+            font=("Courier New", 8),
+        )
+        archive_menu["menu"].configure(
+            bg=self._PANEL,
+            fg=self._TEXT,
+            activebackground=self._PANEL_ACTIVE,
+        )
+        archive_menu.pack(side="right", padx=(0, 4))
+
+        stats = tk.Frame(page, bg=self._PANEL, padx=10, pady=7)
+        stats.pack(fill="x", pady=(7, 0))
+        self._memory_stat_labels: dict[str, tk.Label] = {}
+        for column, (key, heading) in enumerate(
+            (("today", "TODAY"), ("week", "LAST 7 DAYS"), ("all_time", "ALL TIME"))
+        ):
+            stats.grid_columnconfigure(column, weight=1)
+            tk.Label(
+                stats,
+                text=heading,
+                bg=self._PANEL,
+                fg=self._ACCENT,
+                font=("Courier New", 7, "bold"),
+            ).grid(row=0, column=column, sticky="w")
+            label = tk.Label(
+                stats,
+                text="—",
+                bg=self._PANEL,
+                fg=self._BODY,
+                justify="left",
+                font=("Trebuchet MS", 8),
+            )
+            label.grid(row=1, column=column, sticky="w", pady=(2, 0))
+            self._memory_stat_labels[key] = label
+        return page
+
+    def _refresh_memory_destination_menu(self) -> None:
+        settings = self._settings.snapshot()
+        labels = memory_folder_labels(settings.memory_folders)
+        choices: list[tuple[str, str | None]] = [("Memory off (don't save)", None)]
+        for folder in settings.memory_folders:
+            label = labels[folder]
+            if not Path(folder).is_dir():
+                label += " (not found)"
+            choices.append((label, folder))
+        menu = self._memory_destination_menu["menu"]
+        menu.delete(0, "end")
+        self._memory_destination_choices = dict(choices)
+        for label, folder in choices:
+            menu.add_command(
+                label=label,
+                command=lambda value=folder, display=label: self._select_memory_destination(
+                    value, display
+                ),
+            )
+        active_label = choices[0][0]
+        if settings.memory_folder is not None:
+            active_label = next(
+                (label for label, folder in choices if folder == settings.memory_folder),
+                labels.get(settings.memory_folder, settings.memory_folder),
+            )
+        self._memory_destination_display.set(active_label)
+        if settings.memory_folder is None:
+            self._memory_status.configure(
+                text="Memory is off. Failed text insertion still copies the transcription to the clipboard.",
+                fg=self._MUTED,
+            )
+        else:
+            available = Path(settings.memory_folder).is_dir()
+            self._memory_status.configure(
+                text=(
+                    f"Saving every completed transcription to {settings.memory_folder}"
+                    if available
+                    else f"Selected folder is unavailable: {settings.memory_folder}"
+                ),
+                fg=self._MUTED if available else theme_for(AppState.ERROR).accent,
+            )
+
+    def _select_memory_destination(self, folder: str | None, display: str) -> None:
+        self._settings.set_memory_destination(folder)
+        self._memory_destination_display.set(display)
+        self._on_settings_changed()
+        self._refresh_memory()
+
+    def _add_memory_folder(self) -> None:
+        selected = filedialog.askdirectory(
+            parent=self._root,
+            title="Choose where Wordwright should save transcriptions",
+            mustexist=True,
+        )
+        if not selected:
+            return
+        self._settings.add_memory_folder(selected, activate=True)
+        self._on_settings_changed()
+        self._refresh_memory()
+
+    def _forget_memory_folder(self) -> None:
+        active = self._settings.snapshot().memory_folder
+        if active is None:
+            self._memory_status.configure(
+                text="Select a remembered folder before choosing Forget. Files are never deleted.",
+                fg=self._MUTED,
+            )
+            return
+        self._settings.remove_memory_folder(active)
+        self._on_settings_changed()
+        self._refresh_memory()
+
+    def _save_memory_archive(self) -> None:
+        days = None
+        if self._memory_archive_var.get():
+            days = int(self._memory_archive_display.get().split()[0])
+        self._settings.update(memory_archive_days=days)
+        self._on_settings_changed()
+        self._refresh_memory()
+
+    @staticmethod
+    def _format_memory_totals(totals: Totals) -> str:
+        if totals.dictations == 0:
+            return "No dictations"
+        return (
+            f"{totals.dictations} · {totals.words:,} words · {totals.seconds / 60:.1f} min\n"
+            f"{totals.words_per_minute:.0f} words/min spoken"
+        )
+
+    def _refresh_memory(self) -> None:
+        settings = self._settings.snapshot()
+        self._refresh_memory_destination_menu()
+        self._memory_archive_var.set(settings.memory_archive_days is not None)
+        if settings.memory_archive_days is not None:
+            self._memory_archive_display.set(f"{settings.memory_archive_days} days")
+            for folder in settings.memory_folders:
+                self._memory.archive_older_than(folder, settings.memory_archive_days)
+        self._memory_entries = self._memory.entries(settings.memory_folders)
+        stats = self._memory.stats(self._memory_entries)
+        for key, label in self._memory_stat_labels.items():
+            label.configure(text=self._format_memory_totals(getattr(stats, key)))
+        self._filter_memory_entries()
+
+    def _filter_memory_entries(self) -> None:
+        query = self._memory_search.get().strip().casefold()
+        cutoff: date | None = None
+        today = date.today()
+        selected_range = self._memory_date_display.get()
+        if selected_range == "Today":
+            cutoff = today
+        elif selected_range == "Last 7 days":
+            cutoff = today - timedelta(days=6)
+        elif selected_range == "Last 30 days":
+            cutoff = today - timedelta(days=29)
+        self._visible_memory_entries = []
+        for entry in self._memory_entries:
+            if cutoff is not None and entry.captured_at.astimezone().date() < cutoff:
+                continue
+            if query and query not in entry.text.casefold() and query not in entry.path.name.casefold():
+                continue
+            self._visible_memory_entries.append(entry)
+        self._memory_list.delete(0, "end")
+        labels = memory_folder_labels(self._settings.snapshot().memory_folders)
+        multiple = len(labels) > 1
+        for entry in self._visible_memory_entries:
+            folder_label = ""
+            if multiple:
+                owner = next(
+                    (
+                        label
+                        for folder, label in labels.items()
+                        if entry.path == Path(folder) or Path(folder) in entry.path.parents
+                    ),
+                    "",
+                )
+                folder_label = f"{owner} · " if owner else ""
+            self._memory_list.insert(
+                "end",
+                f"{folder_label}{entry.captured_at.astimezone():%Y-%m-%d %H:%M:%S}",
+            )
+        self._clear_memory_preview()
+
+    def _selected_memory_entry(self) -> MemoryEntry | None:
+        selected = self._memory_list.curselection()
+        if not selected:
+            return None
+        index = int(selected[0])
+        if index >= len(self._visible_memory_entries):
+            return None
+        return self._visible_memory_entries[index]
+
+    def _show_memory_entry(self, event: object | None = None) -> None:
+        del event
+        entry = self._selected_memory_entry()
+        if entry is None:
+            self._clear_memory_preview()
+            return
+        self._memory_preview_title.configure(
+            text=(
+                f"{entry.captured_at.astimezone():%A, %B %d, %Y at %I:%M:%S %p}  ·  "
+                f"{entry.word_count} words  ·  {entry.words_per_minute:.0f} words/min"
+            )
+        )
+        self._memory_preview.configure(state="normal")
+        self._memory_preview.delete("1.0", "end")
+        self._memory_preview.insert("1.0", entry.text)
+        self._memory_preview.configure(state="disabled")
+
+    def _clear_memory_preview(self) -> None:
+        self._memory_preview_title.configure(text="Select a transcription")
+        self._memory_preview.configure(state="normal")
+        self._memory_preview.delete("1.0", "end")
+        self._memory_preview.configure(state="disabled")
+
+    def _copy_memory_entry(self) -> None:
+        entry = self._selected_memory_entry()
+        if entry is None:
+            return
+        self._root.clipboard_clear()
+        self._root.clipboard_append(entry.text)
+        self._memory_preview_title.configure(text="Copied transcription to the clipboard")
+
+    def _open_memory_folder(self) -> None:
+        entry = self._selected_memory_entry()
+        folder = entry.path.parent if entry is not None else None
+        if folder is None:
+            active = self._settings.snapshot().memory_folder
+            folder = Path(active) if active else None
+        if folder is None or not folder.is_dir():
+            return
+        if os.name == "nt":
+            os.startfile(folder)  # type: ignore[attr-defined]
+        else:
+            subprocess.Popen(["xdg-open", str(folder)])
 
     def _build_speech(self, parent: tk.Widget) -> tk.Frame:
         page = self._page(parent)
@@ -1001,8 +1476,12 @@ class LauncherWindow:
         self._on_settings_changed()
 
     def show_page(self, name: str) -> None:
+        if name not in self._pages:
+            name = "dictate"
         self._active_page = name
         self._pages[name].tkraise()
+        if name == "memory":
+            self._refresh_memory()
         for key, button in self._nav_buttons.items():
             active = key == name
             button.configure(

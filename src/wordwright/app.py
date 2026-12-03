@@ -14,6 +14,7 @@ from .hotkeys import (
     parse_hold_hotkey,
     parse_hotkey,
 )
+from .memory import TranscriptMemory
 from .state import AppState
 from .output import TextInserter
 from .settings import SettingsStore
@@ -81,6 +82,14 @@ def build_app(
     )
 
     inserter = TextInserter(typing_delay_seconds=config.typing_delay_seconds)
+    memory = TranscriptMemory()
+
+    def save_transcript(text: str, audio_seconds: float) -> object | None:
+        destination = settings.snapshot().memory_folder
+        if destination is None:
+            return None
+        return memory.save(destination, text, audio_seconds)
+
     controller = AppController(
         config=config,
         recorder=recorder,
@@ -91,6 +100,7 @@ def build_app(
             f"{hotkey_label(settings.snapshot().hotkey)} to toggle, or hold "
             f"{hold_hotkey_label(settings.snapshot().hold_hotkey)}"
         ),
+        save_transcript=save_transcript,
     )
     hotkey = create_hotkeys(
         toggle_spec=settings.snapshot().hotkey,
