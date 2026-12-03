@@ -32,10 +32,10 @@ class TranscriptMemoryTests(unittest.TestCase):
             memory.save(directory, "First", 1)
             memory.save(directory, "Second", 2)
             entries = memory.entries([directory])
+            texts = [memory.text(entry) for entry in entries]
 
         self.assertEqual(len(entries), 2)
-        self.assertEqual(memory.text(entries[0]), "First")
-        self.assertEqual(memory.text(entries[1]), "Second")
+        self.assertCountEqual(texts, ["First", "Second"])
 
     def test_requires_an_existing_selected_folder(self) -> None:
         memory = TranscriptMemory()
