@@ -19,6 +19,7 @@ from .hotkeys import (
 
 MAX_VOCABULARY_TERMS = 200
 MAX_VOCABULARY_TERM_LENGTH = 60
+MAX_MEMORY_FOLDERS = 20
 
 
 def default_settings_path() -> Path:
@@ -41,6 +42,29 @@ def parse_vocabulary(text: str) -> tuple[str, ...]:
     return tuple(terms)
 
 
+def normalize_folder(path: str | Path) -> str:
+    return os.path.normpath(str(path))
+
+
+def same_folder(first: str, second: str) -> bool:
+    return os.path.normcase(normalize_folder(first)) == os.path.normcase(
+        normalize_folder(second)
+    )
+
+
+def memory_folder_labels(folders: tuple[str, ...]) -> dict[str, str]:
+    """Return compact, unambiguous folder names for the UI and tray."""
+
+    names = {folder: Path(folder).name or folder for folder in folders}
+    counts: dict[str, int] = {}
+    for name in names.values():
+        counts[name.casefold()] = counts.get(name.casefold(), 0) + 1
+    return {
+        folder: name if counts[name.casefold()] == 1 else f"{name} ({Path(folder).parent})"
+        for folder, name in names.items()
+    }
+
+
 @dataclass(frozen=True, slots=True)
 class UserSettings:
     """User-controlled preferences that are safe to persist locally."""
@@ -55,6 +79,11 @@ class UserSettings:
     model_choice: str = AUTO
     vocabulary: tuple[str, ...] = ()
     microphone_device: str | None = None
+    # Memory is off when no active folder is selected. Remembered folders let
+    # the user switch destinations without browsing for the same folder again.
+    memory_folders: tuple[str, ...] = ()
+    memory_folder: str | None = None
+    memory_archive_days: int | None = None
 
 
 class SettingsStore:
@@ -76,14 +105,76 @@ class SettingsStore:
             return replace(self._settings)
 
     def update(self, **changes: Any) -> UserSettings:
-        if "vocabulary" in changes:
-            changes["vocabulary"] = tuple(changes["vocabulary"])
+        for key in ("vocabulary", "memory_folders"):
+            if key in changes:
+                changes[key] = tuple(changes[key])
         with self._lock:
             candidate = replace(self._settings, **changes)
             self._validate(candidate)
             self._settings = candidate
             self._save(candidate)
             return replace(candidate)
+
+    def add_memory_folder(self, folder: str | Path, activate: bool = True) -> UserSettings:
+        folder = normalize_folder(folder)
+        with self._lock:
+            current = self._settings
+            existing = next(
+                (item for item in current.memory_folders if same_folder(item, folder)),
+                None,
+            )
+            folders = current.memory_folders if existing else (*current.memory_folders, folder)
+            selected = existing or folder
+            return self.update(
+                memory_folders=folders,
+                memory_folder=selected if activate else current.memory_folder,
+            )
+
+    def remove_memory_folder(self, folder: str) -> UserSettings:
+        """Forget a destination without deleting any transcript files."""
+
+        with self._lock:
+            current = self._settings
+            folders = tuple(
+                item for item in current.memory_folders if not same_folder(item, folder)
+            )
+            active = current.memory_folder
+            if active is not None and same_folder(active, folder):
+                active = None
+            return self.update(memory_folders=folders, memory_folder=active)
+
+    def set_memory_destination(self, folder: str | None) -> UserSettings:
+        with self._lock:
+            if folder is None:
+                return self.update(memory_folder=None)
+            match = next(
+                (item for item in self._settings.memory_folders if same_folder(item, folder)),
+                None,
+            )
+            if match is None:
+                raise ValueError("Add a folder before saving transcriptions to it.")
+            return self.update(memory_folder=match)
+
+    @staticmethod
+    def _migrate(raw: dict[str, Any]) -> dict[str, Any]:
+        """Accept settings left by the short-lived history test builds."""
+
+        migrated = dict(raw)
+        old_folders = migrated.pop("history_folders", None)
+        old_folder = migrated.pop("history_folder", None)
+        old_enabled = migrated.pop("history_enabled", None)
+        if "memory_folders" not in migrated:
+            folders = list(old_folders) if isinstance(old_folders, list) else []
+            if isinstance(old_folder, str) and old_folder and not any(
+                same_folder(item, old_folder) for item in folders
+            ):
+                folders.append(old_folder)
+            if folders:
+                migrated["memory_folders"] = folders
+        if "memory_folder" not in migrated and isinstance(old_folder, str) and old_folder:
+            if old_enabled is not False:
+                migrated["memory_folder"] = old_folder
+        return migrated
 
     def _load(self) -> UserSettings:
         if not self._path.is_file():
@@ -94,8 +185,11 @@ class SettingsStore:
             return UserSettings()
         if not isinstance(raw, dict):
             return UserSettings()
+        raw = self._migrate(raw)
         known = {
-            key: tuple(value) if key == "vocabulary" and isinstance(value, list) else value
+            key: tuple(value)
+            if key in {"vocabulary", "memory_folders"} and isinstance(value, list)
+            else value
             for key, value in raw.items()
             if key in UserSettings.__dataclass_fields__
         }
@@ -120,7 +214,7 @@ class SettingsStore:
         # Fall back to field by field so one bad value never wipes out the
         # rest of the user's preferences.
         settings = UserSettings()
-        for key, value in known.items():
+        for key, value in sorted(known.items(), key=lambda item: item[0] == "memory_folder"):
             try:
                 candidate = replace(settings, **{key: value})
                 self._validate(candidate)
@@ -162,3 +256,19 @@ class SettingsStore:
                 raise ValueError(
                     f"Vocabulary terms are limited to {MAX_VOCABULARY_TERM_LENGTH} characters."
                 )
+        if len(settings.memory_folders) > MAX_MEMORY_FOLDERS:
+            raise ValueError(f"Wordwright can remember up to {MAX_MEMORY_FOLDERS} folders.")
+        for folder in settings.memory_folders:
+            if not isinstance(folder, str) or not folder.strip():
+                raise ValueError("Memory folders must be non-empty folder paths.")
+        if settings.memory_folder is not None and not any(
+            same_folder(settings.memory_folder, folder)
+            for folder in settings.memory_folders
+        ):
+            raise ValueError("Add a folder before saving transcriptions to it.")
+        if settings.memory_archive_days is not None and (
+            not isinstance(settings.memory_archive_days, int)
+            or isinstance(settings.memory_archive_days, bool)
+            or not 1 <= settings.memory_archive_days <= 3650
+        ):
+            raise ValueError("Auto Archive must be between 1 and 3650 days.")

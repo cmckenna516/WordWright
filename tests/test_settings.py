@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from wordwright.settings import SettingsStore, parse_vocabulary
+from wordwright.settings import SettingsStore, memory_folder_labels, parse_vocabulary
 
 
 class SettingsStoreTests(unittest.TestCase):
@@ -19,6 +19,9 @@ class SettingsStoreTests(unittest.TestCase):
         self.assertEqual(settings.hotkey, "ctrl+shift+space")
         self.assertEqual(settings.hold_hotkey, "ctrl+alt")
         self.assertIsNone(settings.microphone_device)
+        self.assertEqual(settings.memory_folders, ())
+        self.assertIsNone(settings.memory_folder)
+        self.assertIsNone(settings.memory_archive_days)
 
     def test_updates_are_persisted(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -109,6 +112,84 @@ class SettingsStoreTests(unittest.TestCase):
         self.assertEqual(settings.overlay_position, "bottom_center")
         self.assertEqual(settings.model_choice, "auto")
         self.assertEqual(settings.vocabulary, ("Wordwright",))
+
+    def test_memory_destinations_can_be_added_switched_and_disabled(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "settings.json"
+            first = Path(directory) / "Work"
+            second = Path(directory) / "Personal"
+            first.mkdir()
+            second.mkdir()
+            store = SettingsStore(path)
+
+            store.add_memory_folder(first)
+            store.add_memory_folder(second)
+            self.assertEqual(store.snapshot().memory_folder, str(second))
+            store.set_memory_destination(str(first))
+            self.assertEqual(store.snapshot().memory_folder, str(first))
+            store.set_memory_destination(None)
+
+            loaded = SettingsStore(path).snapshot()
+
+        self.assertEqual(loaded.memory_folders, (str(first), str(second)))
+        self.assertIsNone(loaded.memory_folder)
+
+    def test_forgetting_memory_folder_never_deletes_it(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory) / "Memory"
+            folder.mkdir()
+            note = folder / "keep.md"
+            note.write_text("keep", encoding="utf-8")
+            store = SettingsStore(Path(directory) / "settings.json")
+            store.add_memory_folder(folder)
+
+            store.remove_memory_folder(str(folder))
+
+            self.assertTrue(note.exists())
+            self.assertEqual(store.snapshot().memory_folders, ())
+            self.assertIsNone(store.snapshot().memory_folder)
+
+    def test_memory_folder_must_be_remembered_before_selection(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            store = SettingsStore(Path(directory) / "settings.json")
+            with self.assertRaises(ValueError):
+                store.set_memory_destination(str(Path(directory) / "unknown"))
+
+    def test_auto_archive_is_optional_and_validated(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            store = SettingsStore(Path(directory) / "settings.json")
+            store.update(memory_archive_days=90)
+            self.assertEqual(store.snapshot().memory_archive_days, 90)
+            with self.assertRaises(ValueError):
+                store.update(memory_archive_days=0)
+
+    def test_old_history_settings_migrate_to_memory(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "settings.json"
+            folder = str(Path(directory) / "History")
+            path.write_text(
+                json.dumps(
+                    {
+                        "history_enabled": True,
+                        "history_folder": folder,
+                        "history_folders": [folder],
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            settings = SettingsStore(path).snapshot()
+
+        self.assertEqual(settings.memory_folders, (folder,))
+        self.assertEqual(settings.memory_folder, folder)
+
+
+class MemoryFolderLabelTests(unittest.TestCase):
+    def test_duplicate_leaf_names_include_the_parent(self) -> None:
+        folders = (r"C:\Work\Notes", r"D:\Personal\Notes")
+        labels = memory_folder_labels(folders)
+
+        self.assertNotEqual(labels[folders[0]], labels[folders[1]])
 
 class VocabularyParsingTests(unittest.TestCase):
     def test_splits_lines_and_commas_and_drops_duplicates(self) -> None:

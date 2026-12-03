@@ -197,6 +197,79 @@ class AppControllerTests(unittest.TestCase):
         self.assertEqual(controller.state, AppState.CLIPBOARD)
         self.assertIn("copied to the clipboard", status.messages[-1])
 
+    def test_memory_saves_before_typing(self) -> None:
+        events = []
+
+        class OrderedInserter(FakeInserter):
+            def deliver(self, text):
+                events.append(("deliver", text))
+                return super().deliver(text)
+
+        controller = AppController(
+            config=AppConfig(),
+            recorder=FakeRecorder(),
+            transcriber=FakeTranscriber(),
+            inserter=OrderedInserter(),
+            status=FakeStatus(),
+            hotkey=FakeHotkey(),
+            async_runner=ImmediateRunner(),
+            monotonic=iter([1.0, 2.0]).__next__,
+            save_transcript=lambda text, seconds: events.append(("save", text)) or True,
+        )
+
+        controller.start()
+        controller.handle_hotkey()
+        controller.handle_hotkey()
+
+        self.assertEqual([event[0] for event in events], ["save", "deliver"])
+
+    def test_memory_failure_never_blocks_typing(self) -> None:
+        status = FakeStatus()
+        inserter = FakeInserter()
+
+        def fail_to_save(text, seconds):
+            raise OSError("drive unavailable")
+
+        controller = AppController(
+            config=AppConfig(),
+            recorder=FakeRecorder(),
+            transcriber=FakeTranscriber(),
+            inserter=inserter,
+            status=status,
+            hotkey=FakeHotkey(),
+            async_runner=ImmediateRunner(),
+            monotonic=iter([1.0, 2.0]).__next__,
+            save_transcript=fail_to_save,
+        )
+
+        with self.assertLogs("wordwright.controller", level="WARNING"):
+            controller.start()
+            controller.handle_hotkey()
+            controller.handle_hotkey()
+
+        self.assertEqual(inserter.texts, ["Testing one, two, three."])
+        self.assertIn("selected folder is unavailable", status.messages[-1])
+
+    def test_clipboard_message_mentions_saved_memory(self) -> None:
+        status = FakeStatus()
+        controller = AppController(
+            config=AppConfig(),
+            recorder=FakeRecorder(),
+            transcriber=FakeTranscriber(),
+            inserter=FakeInserter(DeliveryResult.CLIPBOARD),
+            status=status,
+            hotkey=FakeHotkey(),
+            async_runner=ImmediateRunner(),
+            monotonic=iter([1.0, 2.0]).__next__,
+            save_transcript=lambda text, seconds: True,
+        )
+
+        controller.start()
+        controller.handle_hotkey()
+        controller.handle_hotkey()
+
+        self.assertIn("saved to Memory", status.messages[-1])
+
     def make_controller(self, runner=None, inserter=None):
         status = FakeStatus()
         recorder = FakeRecorder()

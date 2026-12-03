@@ -88,12 +88,14 @@ state, the shortcut, and the active model.
 
 ## Privacy and local storage
 
-- Transcript text is never written to disk or logged.
+- Transcript text is never logged. It is written to disk only when the user
+  explicitly selects a folder and turns on Memory.
 - Recorded audio is held in memory only and never retained.
 - Settings, models, and logs (without transcript text) live under
   `%LOCALAPPDATA%\Wordwright`.
-- Transcript history was prototyped and deliberately dropped to keep the app
-  small and fast. Wordwright types text where the cursor is and nothing more.
+- Memory is off by default. When enabled, it writes one plain Markdown file per
+  completed transcription to a user-selected folder. The files remain the
+  source of truth and can be managed with Explorer, Obsidian, or another tool.
 
 ## Feature roadmap
 
@@ -115,6 +117,11 @@ supported product.
   and can be changed in Settings.
 - An idle overlay that redraws only when something changes.
 - Optional per-user launch at Windows sign-in, with a compact startup mode.
+- A selectable microphone input that can follow the Windows default or stay on
+  one preferred device.
+- Optional local Memory with multiple remembered destinations, timestamped
+  Markdown files, read-only search and preview, basic totals and speaking rate,
+  and non-destructive Auto Archive.
 
 ### Next
 
@@ -124,7 +131,6 @@ supported product.
 
 - Choose a long-term personal or company publisher identity and code-sign the
   Windows installer before broader public distribution.
-- Microphone picker.
 - Additional languages.
 
 ## Sound direction
