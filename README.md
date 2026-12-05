@@ -44,6 +44,7 @@ Press `Esc` while recording to cancel without typing anything.
 | Choose a microphone | **Settings** page → **Audio input** → choose Windows default or a specific device |
 | Save transcriptions locally | **Memory** page → **Add folder**; choose **Memory off** when you do not want files written |
 | Switch Memory folders | **Memory** page or tray menu → **Memory** → choose a remembered folder |
+| See time saved versus typing | **Memory** page → **Calibrate typing…** → type for one minute |
 | Find or copy an earlier transcription | **Memory** page → search or filter by date → select the file → **Copy** |
 | Start Wordwright with Windows | **Settings** page → **Windows** → enable **Start Wordwright when I sign in** |
 | Cancel a recording | `Esc` (Wordwright only listens for Esc while recording) |
@@ -77,7 +78,15 @@ Wordwright.
 
 The Memory page is read-only: it searches, filters, previews, and copies your
 files but never edits or deletes them. It reports dictation count, word count,
-minutes spoken, and speaking rate only when the Memory page is opened. It reads
+minutes spoken, and speaking rate only when the Memory page is opened.
+
+**Time saved.** Choose **Calibrate typing…** on the Memory page and type your
+own thoughts for one minute. Wordwright keeps only the resulting speed (the
+average of your last five tests) in its local settings, never the text. Time
+saved is the time typing the same words would have taken, minus the time you
+spent speaking and waiting for the transcription. It can be negative, and the
+page says so. Entries saved before 0.6.0 have no recorded wait, so their time
+saved reads slightly high. It reads
 transcript bodies only for preview, copy, or an explicit search and initially
 lists at most the latest 200 entries. There is no database, background index,
 file watcher, or network processing. User-created subfolders are picked up on

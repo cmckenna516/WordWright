@@ -1,5 +1,5 @@
 param(
-    [string]$Version = "0.5.1",
+    [string]$Version = "0.6.0",
     [string]$Publisher = "Charlie McKenna",
     [string]$Python,
     [switch]$SkipInstaller

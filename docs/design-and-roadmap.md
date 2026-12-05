@@ -124,10 +124,22 @@ supported product.
 - Optional local Memory with multiple remembered destinations, lightweight
   daily Markdown journals, lazy transcript loading, read-only search and
   preview, basic totals and speaking rate, and non-destructive Auto Archive.
+- Honest time saved: a one-minute typing calibration plus recorded
+  transcription wait time for each Memory entry.
 
 ### Next
 
 - Keep the core loop fast on every machine before adding anything.
+- **Transcribe while you talk.** Long dictations currently wait for the whole
+  recording to be transcribed after release. Use the existing voice detection
+  to transcribe completed phrases during recording, so only the last phrase
+  remains when the shortcut is released. Text is still typed once, at the end.
+- **Faster ARM64 laptops.** The current engine runs under x64 emulation on
+  Snapdragon PCs. Evaluate a native ARM64 engine (for example an ONNX Runtime
+  based model such as NVIDIA Parakeet) against `base.en` and `small.en` on the
+  same recordings before switching.
+- Time saved versus calibrated typing speed is on the Memory page (0.6.0);
+  collect a few weeks of data before adding more statistics.
 
 ### Later possibilities, not committed
 

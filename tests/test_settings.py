@@ -23,6 +23,33 @@ class SettingsStoreTests(unittest.TestCase):
         self.assertIsNone(settings.memory_folder)
         self.assertIsNone(settings.memory_archive_days)
 
+    def test_typing_calibration_keeps_latest_samples_and_persists(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "settings.json"
+            store = SettingsStore(path)
+            self.assertIsNone(store.snapshot().typing_wpm)
+            for wpm in (40, 50, 60, 70, 80, 90):
+                store.add_typing_sample(wpm)
+            reloaded = SettingsStore(path).snapshot()
+            store.clear_typing_samples()
+            cleared = SettingsStore(path).snapshot()
+
+        self.assertEqual(reloaded.typing_wpm_samples, (50.0, 60.0, 70.0, 80.0, 90.0))
+        self.assertAlmostEqual(reloaded.typing_wpm, 70.0)
+        self.assertIsNone(cleared.typing_wpm)
+
+    def test_rejects_implausible_typing_speed(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            store = SettingsStore(Path(directory) / "settings.json")
+            with self.assertRaises(ValueError):
+                store.add_typing_sample(900)
+            path = Path(directory) / "bad.json"
+            path.write_text(json.dumps({"typing_wpm_samples": [3000], "model_choice": "base.en"}))
+            settings = SettingsStore(path).snapshot()
+
+        self.assertEqual(settings.typing_wpm_samples, ())
+        self.assertEqual(settings.model_choice, "base.en")
+
     def test_updates_are_persisted(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "settings.json"

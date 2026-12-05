@@ -84,11 +84,13 @@ def build_app(
     inserter = TextInserter(typing_delay_seconds=config.typing_delay_seconds)
     memory = TranscriptMemory()
 
-    def save_transcript(text: str, audio_seconds: float) -> object | None:
+    def save_transcript(
+        text: str, audio_seconds: float, processing_seconds: float
+    ) -> object | None:
         destination = settings.snapshot().memory_folder
         if destination is None:
             return None
-        return memory.save(destination, text, audio_seconds)
+        return memory.save(destination, text, audio_seconds, processing_seconds)
 
     controller = AppController(
         config=config,
