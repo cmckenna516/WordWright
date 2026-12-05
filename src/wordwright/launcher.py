@@ -3,6 +3,7 @@ from __future__ import annotations
 import ctypes
 import os
 import subprocess
+import time
 import tkinter as tk
 from datetime import date, timedelta
 from pathlib import Path
@@ -10,6 +11,7 @@ from tkinter import filedialog
 from typing import Callable
 
 from . import __version__
+from . import calibration
 from .audio import microphone_devices
 from .hardware import MODEL_LABELS
 from .hotkeys import (
@@ -547,8 +549,10 @@ class LauncherWindow:
         preview_scroll.pack(side="right", fill="y")
         self._memory_preview.pack(side="left", fill="both", expand=True)
 
+        # Actions and totals are packed against the bottom edge before the
+        # browser claims the remaining height, so a small window or larger
+        # system font shrinks the list instead of hiding the totals.
         actions = tk.Frame(page, bg=self._BACKGROUND)
-        actions.pack(fill="x", pady=(6, 0))
         for label, command in (
             ("Refresh", self._refresh_memory),
             ("Open folder", self._open_memory_folder),
@@ -611,7 +615,8 @@ class LauncherWindow:
         archive_menu.pack(side="right", padx=(0, 4))
 
         stats = tk.Frame(page, bg=self._PANEL, padx=10, pady=7)
-        stats.pack(fill="x", pady=(7, 0))
+        stats.pack(side="bottom", fill="x", pady=(7, 0), before=browser)
+        actions.pack(side="bottom", fill="x", pady=(6, 0), before=browser)
         self._memory_stat_labels: dict[str, tk.Label] = {}
         for column, (key, heading) in enumerate(
             (("today", "TODAY"), ("week", "LAST 7 DAYS"), ("all_time", "ALL TIME"))
@@ -634,7 +639,201 @@ class LauncherWindow:
             )
             label.grid(row=1, column=column, sticky="w", pady=(2, 0))
             self._memory_stat_labels[key] = label
+        calibration_row = tk.Frame(stats, bg=self._PANEL)
+        calibration_row.grid(row=2, column=0, columnspan=3, sticky="ew", pady=(7, 0))
+        self._typing_status = tk.Label(
+            calibration_row,
+            text="",
+            bg=self._PANEL,
+            fg=self._MUTED,
+            anchor="w",
+            font=("Courier New", 7),
+        )
+        tk.Button(
+            calibration_row,
+            text="Calibrate typing…",
+            command=self._open_typing_calibration,
+            bg=self._PANEL_ACTIVE,
+            fg=self._TEXT,
+            activebackground=self._BORDER,
+            activeforeground=self._TEXT,
+            bd=0,
+            padx=9,
+            pady=3,
+            font=("Courier New", 8),
+        ).pack(side="right")
+        # Packed after the button so a long summary never hides it.
+        self._typing_status.pack(side="left", fill="x", expand=True)
         return page
+
+    def _typing_summary(self) -> str:
+        settings = self._settings.snapshot()
+        wpm = settings.typing_wpm
+        if wpm is None:
+            return "Time saved compares dictation with your own typing speed."
+        count = len(settings.typing_wpm_samples)
+        return (
+            f"Your typing: {wpm:.0f} words/min, average of {count} test"
+            f"{'' if count == 1 else 's'}"
+        )
+
+    def _open_typing_calibration(self) -> None:
+        """A one-minute, local typing test of the user's own composed words."""
+
+        existing = getattr(self, "_typing_dialog", None)
+        if existing is not None and existing.winfo_exists():
+            existing.lift()
+            existing.focus_force()
+            return
+        dialog = tk.Toplevel(self._root, bg=self._BACKGROUND, padx=18, pady=14)
+        self._typing_dialog = dialog
+        dialog.title("Calibrate typing speed")
+        dialog.transient(self._root)
+        dialog.geometry("620x430")
+        prompts = calibration.PROMPTS
+        prompt_index = len(self._settings.snapshot().typing_wpm_samples) % len(prompts)
+        tk.Label(
+            dialog,
+            text="Type your own thoughts at your normal pace",
+            bg=self._BACKGROUND,
+            fg=self._TEXT,
+            anchor="w",
+            font=("Trebuchet MS", 11, "bold"),
+        ).pack(fill="x")
+        tk.Label(
+            dialog,
+            text=(
+                f"The timer starts at your first key and stops after "
+                f"{calibration.TEST_SECONDS} seconds. Fix typos as you normally would. "
+                "Nothing you type is saved, only the speed."
+            ),
+            bg=self._BACKGROUND,
+            fg=self._MUTED,
+            anchor="w",
+            justify="left",
+            wraplength=580,
+            font=("Trebuchet MS", 8),
+        ).pack(fill="x", pady=(4, 8))
+        tk.Label(
+            dialog,
+            text=f"Prompt: {prompts[prompt_index]}",
+            bg=self._BACKGROUND,
+            fg=self._ACCENT,
+            anchor="w",
+            justify="left",
+            wraplength=580,
+            font=("Trebuchet MS", 9),
+        ).pack(fill="x")
+        box = tk.Text(
+            dialog,
+            height=10,
+            wrap="word",
+            bg=self._PANEL,
+            fg=self._TEXT,
+            insertbackground=self._TEXT,
+            relief="flat",
+            font=("Trebuchet MS", 10),
+        )
+        box.pack(fill="both", expand=True, pady=(8, 8))
+        footer = tk.Frame(dialog, bg=self._BACKGROUND)
+        footer.pack(fill="x")
+        timer = tk.Label(
+            footer,
+            text=f"{calibration.TEST_SECONDS} s",
+            bg=self._BACKGROUND,
+            fg=self._MUTED,
+            font=("Courier New", 9),
+        )
+        timer.pack(side="left")
+        state: dict[str, object] = {"started": None, "done": False}
+
+        def elapsed() -> float:
+            started = state["started"]
+            return 0.0 if started is None else time.monotonic() - float(started)
+
+        def finish() -> None:
+            if state["done"]:
+                return
+            seconds = min(elapsed(), float(calibration.TEST_SECONDS))
+            text = box.get("1.0", "end")
+            wpm = calibration.words_per_minute(text, seconds)
+            if wpm is None:
+                timer.configure(
+                    text=(
+                        f"Keep going: at least {calibration.MINIMUM_SECONDS} s and "
+                        f"{calibration.MINIMUM_WORDS} words are needed."
+                    ),
+                    fg=theme_for(AppState.ERROR).accent,
+                )
+                return
+            state["done"] = True
+            box.configure(state="disabled")
+            try:
+                self._settings.add_typing_sample(wpm)
+            except ValueError as exc:
+                timer.configure(text=str(exc), fg=theme_for(AppState.ERROR).accent)
+                return
+            average = self._settings.snapshot().typing_wpm or wpm
+            timer.configure(
+                text=f"{wpm:.0f} words/min this time · {average:.0f} average",
+                fg=self._ACCENT,
+            )
+            finish_button.configure(text="Close", command=dialog.destroy)
+            self._on_settings_changed()
+            self._refresh_memory()
+
+        def tick() -> None:
+            if state["done"] or not dialog.winfo_exists():
+                return
+            remaining = calibration.TEST_SECONDS - elapsed()
+            if remaining <= 0:
+                finish()
+                return
+            timer.configure(text=f"{remaining:.0f} s", fg=self._TEXT)
+            dialog.after(250, tick)
+
+        def on_key(event: object | None = None) -> None:
+            del event
+            if state["started"] is None and not state["done"]:
+                state["started"] = time.monotonic()
+                tick()
+
+        box.bind("<Key>", on_key)
+        finish_button = tk.Button(
+            footer,
+            text="Finish early",
+            command=finish,
+            bg=self._ACCENT,
+            fg="#1b160b",
+            activebackground="#e2bc66",
+            activeforeground="#1b160b",
+            bd=0,
+            padx=12,
+            pady=5,
+            font=("Trebuchet MS", 8, "bold"),
+        )
+        finish_button.pack(side="right")
+
+        def reset() -> None:
+            self._settings.clear_typing_samples()
+            self._on_settings_changed()
+            self._refresh_memory()
+            timer.configure(text="Previous typing tests cleared.", fg=self._MUTED)
+
+        tk.Button(
+            footer,
+            text="Clear past tests",
+            command=reset,
+            bg=self._PANEL,
+            fg=self._MUTED,
+            activebackground=self._PANEL_ACTIVE,
+            activeforeground=self._TEXT,
+            bd=0,
+            padx=9,
+            pady=5,
+            font=("Courier New", 8),
+        ).pack(side="right", padx=(0, 6))
+        box.focus_set()
 
     def _refresh_memory_destination_menu(self) -> None:
         settings = self._settings.snapshot()
@@ -717,12 +916,16 @@ class LauncherWindow:
         self._refresh_memory()
 
     @staticmethod
-    def _format_memory_totals(totals: Totals) -> str:
+    def _format_memory_totals(totals: Totals, typing_wpm: float | None = None) -> str:
         if totals.dictations == 0:
             return "No dictations"
+        saved = calibration.format_saved(totals.seconds_saved(typing_wpm))
+        if typing_wpm is None:
+            saved = "Time saved: calibrate typing"
         return (
             f"{totals.dictations} · {totals.words:,} words · {totals.seconds / 60:.1f} min\n"
-            f"{totals.words_per_minute:.0f} words/min spoken"
+            f"{totals.words_per_minute:.0f} words/min spoken\n"
+            f"{saved}"
         )
 
     def _refresh_memory(self) -> None:
@@ -736,7 +939,10 @@ class LauncherWindow:
         self._memory_entries = self._memory.entries(settings.memory_folders)
         stats = self._memory.stats(self._memory_entries)
         for key, label in self._memory_stat_labels.items():
-            label.configure(text=self._format_memory_totals(getattr(stats, key)))
+            label.configure(
+                text=self._format_memory_totals(getattr(stats, key), settings.typing_wpm)
+            )
+        self._typing_status.configure(text=self._typing_summary())
         self._filter_memory_entries()
 
     def _filter_memory_entries(self) -> None:

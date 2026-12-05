@@ -33,6 +33,9 @@ class MemoryEntry:
     body_start: int | None = None
     body_end: int | None = None
     inline_text: str | None = None
+    # Seconds from releasing the shortcut to having text, recorded from
+    # v0.6.0. Older entries read as 0, which slightly flatters time saved.
+    processing_seconds: float = 0.0
 
     @property
     def words_per_minute(self) -> float:
@@ -46,11 +49,25 @@ class Totals:
     dictations: int = 0
     words: int = 0
     seconds: float = 0.0
+    processing_seconds: float = 0.0
 
     def add(self, entry: MemoryEntry) -> None:
         self.dictations += 1
         self.words += entry.word_count
         self.seconds += entry.duration_seconds
+        self.processing_seconds += entry.processing_seconds
+
+    def seconds_saved(self, typing_wpm: float | None) -> float | None:
+        """Typing time for the same words minus speaking and waiting time.
+
+        Returns None until the user has calibrated a typing speed. The result
+        can be negative: an honest number is the point.
+        """
+
+        if not typing_wpm or typing_wpm <= 0:
+            return None
+        typing_seconds = self.words * 60 / typing_wpm
+        return typing_seconds - self.seconds - self.processing_seconds
 
     @property
     def words_per_minute(self) -> float:
@@ -72,7 +89,13 @@ class TranscriptMemory:
     def __init__(self, now: Callable[[], datetime] | None = None) -> None:
         self._now = now or (lambda: datetime.now().astimezone())
 
-    def save(self, folder: Path | str, text: str, audio_seconds: float) -> Path:
+    def save(
+        self,
+        folder: Path | str,
+        text: str,
+        audio_seconds: float,
+        processing_seconds: float | None = None,
+    ) -> Path:
         folder = Path(folder)
         if not folder.is_dir():
             raise FileNotFoundError("The selected Memory folder is not available.")
@@ -86,12 +109,15 @@ class TranscriptMemory:
         path = self._daily_path(folder, moment.date())
         duration = max(0.0, float(audio_seconds))
         words = len(body.split())
+        fields: dict[str, object] = {
+            "captured_at": moment.isoformat(timespec="seconds"),
+            "duration_seconds": round(duration, 3),
+            "word_count": words,
+        }
+        if processing_seconds is not None:
+            fields["processing_seconds"] = round(max(0.0, float(processing_seconds)), 3)
         metadata = json.dumps(
-            {
-                "captured_at": moment.isoformat(timespec="seconds"),
-                "duration_seconds": round(duration, 3),
-                "word_count": words,
-            },
+            fields,
             ensure_ascii=True,
             separators=(",", ":"),
         )
@@ -150,7 +176,7 @@ class TranscriptMemory:
             suffix += 1
 
     @staticmethod
-    def _metadata(raw: bytes) -> tuple[datetime, float, int] | None:
+    def _metadata(raw: bytes) -> tuple[datetime, float, int, float] | None:
         line = raw.strip()
         if not line.startswith(_ENTRY_PREFIX) or not line.endswith(_ENTRY_SUFFIX):
             return None
@@ -159,13 +185,14 @@ class TranscriptMemory:
             captured = datetime.fromisoformat(str(payload["captured_at"]))
             duration = max(0.0, float(payload["duration_seconds"]))
             words = max(0, int(payload["word_count"]))
-        except (KeyError, TypeError, ValueError, json.JSONDecodeError):
+            processing = max(0.0, float(payload.get("processing_seconds", 0.0)))
+        except (AttributeError, KeyError, TypeError, ValueError, json.JSONDecodeError):
             return None
-        return captured, duration, words
+        return captured, duration, words, processing
 
     def _daily_entries(self, path: Path) -> list[MemoryEntry]:
         result: list[MemoryEntry] = []
-        current: tuple[datetime, float, int] | None = None
+        current: tuple[datetime, float, int, float] | None = None
         body_start: int | None = None
         try:
             with path.open("rb") as handle:
@@ -182,6 +209,7 @@ class TranscriptMemory:
                                     current[2],
                                     body_start,
                                     position,
+                                    processing_seconds=current[3],
                                 )
                             )
                         break
@@ -197,6 +225,7 @@ class TranscriptMemory:
                                 current[2],
                                 body_start,
                                 position,
+                                processing_seconds=current[3],
                             )
                         )
                     current = metadata

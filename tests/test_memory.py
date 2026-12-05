@@ -37,6 +37,32 @@ class TranscriptMemoryTests(unittest.TestCase):
         self.assertEqual(len(entries), 2)
         self.assertCountEqual(texts, ["First", "Second"])
 
+    def test_records_processing_time_and_reads_it_back(self) -> None:
+        moment = datetime(2026, 12, 3, 14, 25, 30, tzinfo=timezone.utc)
+        memory = TranscriptMemory(now=lambda: moment)
+        with tempfile.TemporaryDirectory() as directory:
+            memory.save(directory, "Timed words here", 6, processing_seconds=1.25)
+            memory.save(directory, "Untimed", 2)
+            entries = memory.entries([directory])
+
+        by_words = {entry.word_count: entry for entry in entries}
+        self.assertAlmostEqual(by_words[3].processing_seconds, 1.25)
+        self.assertEqual(by_words[1].processing_seconds, 0.0)
+
+    def test_time_saved_compares_typing_with_speaking_and_waiting(self) -> None:
+        moment = datetime(2026, 12, 3, 14, 25, 30, tzinfo=timezone.utc)
+        memory = TranscriptMemory(now=lambda: moment)
+        with tempfile.TemporaryDirectory() as directory:
+            # 120 words spoken in 40 s plus a 5 s wait for text.
+            memory.save(directory, " ".join(["word"] * 120), 40, processing_seconds=5)
+            stats = memory.stats(memory.entries([directory]), today=date(2026, 12, 3))
+
+        # Typing 120 words at 60 words/min takes 120 s, so 75 s are saved.
+        self.assertAlmostEqual(stats.all_time.seconds_saved(60), 75)
+        # A fast typist can come out behind, and the figure says so.
+        self.assertAlmostEqual(stats.all_time.seconds_saved(200), 36 - 45)
+        self.assertIsNone(stats.all_time.seconds_saved(None))
+
     def test_requires_an_existing_selected_folder(self) -> None:
         memory = TranscriptMemory()
         with tempfile.TemporaryDirectory() as directory:
