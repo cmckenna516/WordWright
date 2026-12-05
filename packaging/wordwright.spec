@@ -1,5 +1,7 @@
 from pathlib import Path
 
+import importlib.util
+
 from PyInstaller.utils.hooks import collect_all
 
 
@@ -21,8 +23,13 @@ for package in (
     "onnxruntime",
     "pynput",
     "pystray",
+    "sherpa_onnx",
     "sounddevice",
 ):
+    # The native ARM64 build has no Whisper engine (av, ctranslate2,
+    # faster_whisper); skip whatever this build environment does not have.
+    if importlib.util.find_spec(package) is None:
+        continue
     package_datas, package_binaries, package_hiddenimports = collect_all(package)
     datas += package_datas
     binaries += package_binaries

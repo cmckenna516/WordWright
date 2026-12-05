@@ -90,7 +90,13 @@ def build_app(
         destination = settings.snapshot().memory_folder
         if destination is None:
             return None
-        return memory.save(destination, text, audio_seconds, processing_seconds)
+        return memory.save(
+            destination,
+            text,
+            audio_seconds,
+            processing_seconds,
+            model=transcriber.active_label,
+        )
 
     controller = AppController(
         config=config,
@@ -170,4 +176,7 @@ def build_app(
 
 def _describe_choice(choice: str, profile: HardwareProfile) -> str:
     plan = resolve(choice, profile)
-    return f"This PC: {profile.describe()}. Uses {plan.label} — {plan.reason}."
+    note = f"This PC: {profile.describe()}. Uses {plan.label} — {plan.reason}."
+    if plan.model.startswith("parakeet"):
+        note += " Parakeet does not use the word list above."
+    return note

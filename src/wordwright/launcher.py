@@ -13,7 +13,7 @@ from typing import Callable
 from . import __version__
 from . import calibration
 from .audio import microphone_devices
-from .hardware import MODEL_LABELS
+from .hardware import available_model_labels
 from .hotkeys import (
     KEY_CHOICES,
     MODIFIER_CHOICES,
@@ -1111,7 +1111,7 @@ class LauncherWindow:
             body,
             "Model",
             self._model_var,
-            {label: key for key, label in MODEL_LABELS.items()},
+            {label: key for key, label in available_model_labels().items()},
             self._save_model_choice,
             width=34,
         )

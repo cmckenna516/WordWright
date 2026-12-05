@@ -1,8 +1,12 @@
 #ifndef MyAppVersion
-  #define MyAppVersion "0.6.0"
+  #define MyAppVersion "0.7.0"
 #endif
 #ifndef MyAppPublisher
   #define MyAppPublisher "Charlie McKenna"
+#endif
+
+#ifndef MyAppArch
+  #define MyAppArch "x64"
 #endif
 
 #define MyAppName "Wordwright"
@@ -18,10 +22,16 @@ DefaultDirName={localappdata}\Programs\{#MyAppName}
 DefaultGroupName={#MyAppName}
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
+#if MyAppArch == "arm64"
+ArchitecturesAllowed=arm64
+ArchitecturesInstallIn64BitMode=arm64
+OutputBaseFilename=Wordwright-Setup-{#MyAppVersion}-arm64
+#else
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
-OutputDir=..\release
 OutputBaseFilename=Wordwright-Setup-{#MyAppVersion}
+#endif
+OutputDir=..\release
 SetupIconFile=assets\wordwright.ico
 LicenseFile=..\LICENSE
 UninstallDisplayIcon={app}\{#MyAppExeName}

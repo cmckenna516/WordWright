@@ -134,10 +134,11 @@ supported product.
   recording to be transcribed after release. Use the existing voice detection
   to transcribe completed phrases during recording, so only the last phrase
   remains when the shortcut is released. Text is still typed once, at the end.
-- **Faster ARM64 laptops.** The current engine runs under x64 emulation on
-  Snapdragon PCs. Evaluate a native ARM64 engine (for example an ONNX Runtime
-  based model such as NVIDIA Parakeet) against `base.en` and `small.en` on the
-  same recordings before switching.
+- **Faster ARM64 laptops.** 0.7.0 adds an optional Parakeet engine and a
+  native ARM64 build that uses it. Compare it with `base.en` and `small.en` on
+  the same recordings (`scripts/compare_engines.py`) and in daily use before
+  making it the automatic choice on ARM PCs running the standard installer.
+  Parakeet has no word-list support yet.
 - Time saved versus calibrated typing speed is on the Memory page (0.6.0);
   collect a few weeks of data before adding more statistics.
 

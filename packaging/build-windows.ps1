@@ -1,7 +1,9 @@
 param(
-    [string]$Version = "0.6.0",
+    [string]$Version = "0.7.0",
     [string]$Publisher = "Charlie McKenna",
     [string]$Python,
+    [ValidateSet("x64", "arm64")]
+    [string]$Arch = "x64",
     [switch]$SkipInstaller
 )
 
@@ -72,10 +74,12 @@ if (-not $iscc) {
 Invoke-Checked $iscc @(
     "/DMyAppVersion=$Version",
     "/DMyAppPublisher=$Publisher",
+    "/DMyAppArch=$Arch",
     (Join-Path $PSScriptRoot "installer.iss")
 )
 
-$installer = Join-Path $projectRoot "release\Wordwright-Setup-$Version.exe"
+$suffix = if ($Arch -eq "arm64") { "-arm64" } else { "" }
+$installer = Join-Path $projectRoot "release\Wordwright-Setup-$Version$suffix.exe"
 if (-not (Test-Path -LiteralPath $installer)) {
     throw "Inno Setup completed without creating $installer"
 }

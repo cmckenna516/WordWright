@@ -11,6 +11,7 @@ under its own license, and its copyright belongs to its authors.
 | --- | --- | --- |
 | Whisper `base.en` and `small.en` model weights (OpenAI), CTranslate2 conversions `Systran/faster-whisper-base.en` and `Systran/faster-whisper-small.en` | MIT | Downloaded from Hugging Face on first launch; not stored in this repository |
 | Whisper `large-v3-turbo` model weights (OpenAI), CTranslate2 conversion `mobiuslabsgmbh/faster-whisper-large-v3-turbo` | MIT | Downloaded only on PCs with a usable NVIDIA GPU, or when chosen in Settings |
+| NVIDIA Parakeet TDT 0.6B v2 (`nvidia/parakeet-tdt-0.6b-v2`), int8 ONNX export `sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8` by the sherpa-onnx project | CC-BY-4.0 | Downloaded from the sherpa-onnx GitHub releases when Parakeet is chosen, or automatically in the ARM64 build; not stored in this repository. Model by NVIDIA, https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2 |
 
 ## Direct dependencies
 
@@ -25,6 +26,7 @@ under its own license, and its copyright belongs to its authors.
 | pynput | LGPL-3.0 | https://github.com/moses-palmer/pynput |
 | pyperclip (clipboard fallback only) | BSD-3-Clause | https://github.com/asweigart/pyperclip |
 | pystray | LGPL-3.0 | https://github.com/moses-palmer/pystray |
+| sherpa-onnx (bundles ONNX Runtime) | Apache-2.0 (ONNX Runtime: MIT) | https://github.com/k2-fsa/sherpa-onnx |
 | sounddevice | MIT | https://github.com/spatialaudio/python-sounddevice |
 
 ## Notable transitive dependencies

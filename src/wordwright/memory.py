@@ -95,6 +95,7 @@ class TranscriptMemory:
         text: str,
         audio_seconds: float,
         processing_seconds: float | None = None,
+        model: str | None = None,
     ) -> Path:
         folder = Path(folder)
         if not folder.is_dir():
@@ -116,6 +117,9 @@ class TranscriptMemory:
         }
         if processing_seconds is not None:
             fields["processing_seconds"] = round(max(0.0, float(processing_seconds)), 3)
+        if model:
+            # Lets speed and accuracy be compared between speech engines.
+            fields["model"] = str(model)
         metadata = json.dumps(
             fields,
             ensure_ascii=True,

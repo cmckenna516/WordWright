@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ctypes
+import importlib.util
 import logging
 import os
 import platform
@@ -17,7 +18,9 @@ MODEL_LABELS: dict[str, str] = {
     "large-v3-turbo": "Large v3 Turbo · most accurate, needs NVIDIA GPU",
     "small.en": "Small (English) · balanced",
     "base.en": "Base (English) · fastest",
+    "parakeet-tdt-0.6b-v2": "Parakeet (English) · fast on CPU, native on ARM",
 }
+PARAKEET = "parakeet-tdt-0.6b-v2"
 MODEL_CHOICES = tuple(MODEL_LABELS)
 
 # GPU inference in faster-whisper needs cuBLAS for CUDA 12 and cuDNN 9. The
@@ -97,7 +100,28 @@ def cpu_plan(profile: HardwareProfile) -> ModelPlan:
     )
 
 
+def whisper_available() -> bool:
+    """False in the native ARM64 build, which ships without faster-whisper."""
+
+    return importlib.util.find_spec("faster_whisper") is not None
+
+
+def available_model_labels() -> dict[str, str]:
+    """Model choices this build can run; the ARM64 build has no Whisper."""
+
+    if whisper_available():
+        return dict(MODEL_LABELS)
+    return {key: label for key, label in MODEL_LABELS.items() if key in {AUTO, PARAKEET}}
+
+
+def parakeet_plan(reason: str) -> ModelPlan:
+    # Parakeet decodes greedily; beam size does not apply.
+    return ModelPlan(PARAKEET, "cpu", "int8", reason, beam_size=1)
+
+
 def recommend(profile: HardwareProfile) -> ModelPlan:
+    if not whisper_available():
+        return parakeet_plan("Native ARM64 build: Parakeet runs without emulation")
     if profile.cuda_ready:
         return ModelPlan(
             "large-v3-turbo", "cuda", "float16",
@@ -112,6 +136,10 @@ def resolve(choice: str, profile: HardwareProfile) -> ModelPlan:
 
     if choice == AUTO or choice not in MODEL_LABELS:
         return recommend(profile)
+    if choice == PARAKEET:
+        return parakeet_plan("Chosen in Settings")
+    if not whisper_available():
+        return parakeet_plan("Whisper models are not included in the native ARM64 build")
     cpu = ModelPlan(
         choice, "cpu", "int8", "Chosen in Settings", beam_size=cpu_beam_size(profile)
     )

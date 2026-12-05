@@ -1,8 +1,22 @@
 from __future__ import annotations
 
 import unittest
+from unittest import mock
 
-from wordwright.hardware import HardwareProfile, recommend, resolve
+from wordwright import hardware
+from wordwright.hardware import PARAKEET, HardwareProfile, recommend, resolve
+
+# Model selection depends on whether faster-whisper is installed. Most tests
+# describe the standard x64 build, where it is; ARM64 build tests opt out.
+_whisper_patch = mock.patch.object(hardware, "whisper_available", return_value=True)
+
+
+def setUpModule() -> None:
+    _whisper_patch.start()
+
+
+def tearDownModule() -> None:
+    _whisper_patch.stop()
 
 
 def profile(**overrides) -> HardwareProfile:
@@ -87,3 +101,25 @@ class CommandLineOverrideTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ParakeetSelectionTests(unittest.TestCase):
+    def test_parakeet_choice_runs_on_the_cpu_even_with_a_gpu(self) -> None:
+        plan = resolve(PARAKEET, profile(cuda_ready=True))
+
+        self.assertEqual((plan.model, plan.device, plan.fallback), (PARAKEET, "cpu", None))
+
+    def test_native_arm64_build_without_whisper_uses_parakeet(self) -> None:
+        arm = profile(native_arm64=True, logical_cpus=12, memory_gb=24.0)
+        with mock.patch.object(hardware, "whisper_available", return_value=False):
+            automatic = recommend(arm)
+            manual = resolve("small.en", arm)
+
+        self.assertEqual(automatic.model, PARAKEET)
+        self.assertEqual(manual.model, PARAKEET)
+        self.assertIn("native ARM64", manual.reason)
+
+    def test_x64_build_on_arm_keeps_whisper_by_default(self) -> None:
+        plan = recommend(profile(native_arm64=True, logical_cpus=12, memory_gb=24.0))
+
+        self.assertEqual(plan.model, "base.en")

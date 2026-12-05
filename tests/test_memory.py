@@ -41,9 +41,14 @@ class TranscriptMemoryTests(unittest.TestCase):
         moment = datetime(2026, 12, 3, 14, 25, 30, tzinfo=timezone.utc)
         memory = TranscriptMemory(now=lambda: moment)
         with tempfile.TemporaryDirectory() as directory:
-            memory.save(directory, "Timed words here", 6, processing_seconds=1.25)
+            path = memory.save(
+                directory, "Timed words here", 6, processing_seconds=1.25, model="base.en · CPU"
+            )
             memory.save(directory, "Untimed", 2)
             entries = memory.entries([directory])
+            contents = path.read_text(encoding="utf-8")
+
+        self.assertIn('"model":"base.en \\u00b7 CPU"', contents)
 
         by_words = {entry.word_count: entry for entry in entries}
         self.assertAlmostEqual(by_words[3].processing_seconds, 1.25)

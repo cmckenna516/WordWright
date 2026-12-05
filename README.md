@@ -104,11 +104,18 @@ fallback so you can paste it yourself.
 | --- | --- |
 | NVIDIA GPU with CUDA 12 cuBLAS and cuDNN 9 installed | `large-v3-turbo` on the GPU |
 | 8+ CPU threads and 12 GB+ RAM | `small.en` on the CPU |
-| ARM64 (Snapdragon) or lighter CPU | `base.en` on the CPU |
+| ARM64 (Snapdragon), standard installer | `base.en` on the CPU, under x64 emulation |
+| ARM64 (Snapdragon), `-arm64` installer | Parakeet on the CPU, running natively |
+| Lighter CPU | `base.en` on the CPU |
 
-On ARM64 PCs the speech engine runs under x64 emulation because it has no
-native ARM64 Windows build yet. If you'd rather trade speed for accuracy,
-choose `small.en` on the Speech page.
+**Parakeet** (NVIDIA Parakeet TDT 0.6B, English) is an optional engine that
+is fast on a CPU and is the only engine in the native ARM64 build, because
+Whisper's engine has no ARM64 Windows version. Choose it on the Speech page
+in either installer. Its first use downloads about 480 MB and unpacks it, which
+takes a few minutes; after that it works offline like the Whisper models.
+Parakeet doesn't use the Speech page's word list.
+
+On ARM64 PCs, install `Wordwright-Setup-x.y.z-arm64.exe` for the native build.
 
 ## Limitations
 
