@@ -20,6 +20,10 @@ from .hotkeys import (
 MAX_VOCABULARY_TERMS = 200
 MAX_VOCABULARY_TERM_LENGTH = 60
 MAX_MEMORY_FOLDERS = 20
+# Typing calibration keeps the latest few tests so one rushed or distracted
+# attempt does not decide the time-saved figure on its own.
+MAX_TYPING_SAMPLES = 5
+TYPING_WPM_RANGE = (5.0, 250.0)
 
 
 def default_settings_path() -> Path:
@@ -84,6 +88,16 @@ class UserSettings:
     memory_folders: tuple[str, ...] = ()
     memory_folder: str | None = None
     memory_archive_days: int | None = None
+    # Words per minute from the user's own typing calibrations, newest last.
+    typing_wpm_samples: tuple[float, ...] = ()
+
+    @property
+    def typing_wpm(self) -> float | None:
+        """Average calibrated typing speed, or None before calibration."""
+
+        if not self.typing_wpm_samples:
+            return None
+        return sum(self.typing_wpm_samples) / len(self.typing_wpm_samples)
 
 
 class SettingsStore:
@@ -105,7 +119,7 @@ class SettingsStore:
             return replace(self._settings)
 
     def update(self, **changes: Any) -> UserSettings:
-        for key in ("vocabulary", "memory_folders"):
+        for key in ("vocabulary", "memory_folders", "typing_wpm_samples"):
             if key in changes:
                 changes[key] = tuple(changes[key])
         with self._lock:
@@ -129,6 +143,16 @@ class SettingsStore:
                 memory_folders=folders,
                 memory_folder=selected if activate else current.memory_folder,
             )
+
+    def add_typing_sample(self, words_per_minute: float) -> UserSettings:
+        """Record one typing calibration, keeping only the latest few."""
+
+        with self._lock:
+            samples = (*self._settings.typing_wpm_samples, round(float(words_per_minute), 1))
+            return self.update(typing_wpm_samples=samples[-MAX_TYPING_SAMPLES:])
+
+    def clear_typing_samples(self) -> UserSettings:
+        return self.update(typing_wpm_samples=())
 
     def remove_memory_folder(self, folder: str) -> UserSettings:
         """Forget a destination without deleting any transcript files."""
@@ -188,7 +212,8 @@ class SettingsStore:
         raw = self._migrate(raw)
         known = {
             key: tuple(value)
-            if key in {"vocabulary", "memory_folders"} and isinstance(value, list)
+            if key in {"vocabulary", "memory_folders", "typing_wpm_samples"}
+            and isinstance(value, list)
             else value
             for key, value in raw.items()
             if key in UserSettings.__dataclass_fields__
@@ -272,3 +297,15 @@ class SettingsStore:
             or not 1 <= settings.memory_archive_days <= 3650
         ):
             raise ValueError("Auto Archive must be between 1 and 3650 days.")
+        if len(settings.typing_wpm_samples) > MAX_TYPING_SAMPLES:
+            raise ValueError(f"Keep at most {MAX_TYPING_SAMPLES} typing calibrations.")
+        low, high = TYPING_WPM_RANGE
+        for sample in settings.typing_wpm_samples:
+            if (
+                not isinstance(sample, (int, float))
+                or isinstance(sample, bool)
+                or not low <= sample <= high
+            ):
+                raise ValueError(
+                    f"Typing speed must be between {low:.0f} and {high:.0f} words per minute."
+                )

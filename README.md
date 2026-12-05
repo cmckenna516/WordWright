@@ -44,6 +44,7 @@ Press `Esc` while recording to cancel without typing anything.
 | Choose a microphone | **Settings** page → **Audio input** → choose Windows default or a specific device |
 | Save transcriptions locally | **Memory** page → **Add folder**; choose **Memory off** when you do not want files written |
 | Switch Memory folders | **Memory** page or tray menu → **Memory** → choose a remembered folder |
+| See time saved versus typing | **Memory** page → **Calibrate typing…** → type for one minute |
 | Find or copy an earlier transcription | **Memory** page → search or filter by date → select the file → **Copy** |
 | Start Wordwright with Windows | **Settings** page → **Windows** → enable **Start Wordwright when I sign in** |
 | Cancel a recording | `Esc` (Wordwright only listens for Esc while recording) |
@@ -77,7 +78,15 @@ Wordwright.
 
 The Memory page is read-only: it searches, filters, previews, and copies your
 files but never edits or deletes them. It reports dictation count, word count,
-minutes spoken, and speaking rate only when the Memory page is opened. It reads
+minutes spoken, and speaking rate only when the Memory page is opened.
+
+**Time saved.** Choose **Calibrate typing…** on the Memory page and type your
+own thoughts for one minute. Wordwright keeps only the resulting speed (the
+average of your last five tests) in its local settings, never the text. Time
+saved is the time typing the same words would have taken, minus the time you
+spent speaking and waiting for the transcription. It can be negative, and the
+page says so. Entries saved before 0.6.0 have no recorded wait, so their time
+saved reads slightly high. It reads
 transcript bodies only for preview, copy, or an explicit search and initially
 lists at most the latest 200 entries. There is no database, background index,
 file watcher, or network processing. User-created subfolders are picked up on
@@ -95,11 +104,18 @@ fallback so you can paste it yourself.
 | --- | --- |
 | NVIDIA GPU with CUDA 12 cuBLAS and cuDNN 9 installed | `large-v3-turbo` on the GPU |
 | 8+ CPU threads and 12 GB+ RAM | `small.en` on the CPU |
-| ARM64 (Snapdragon) or lighter CPU | `base.en` on the CPU |
+| ARM64 (Snapdragon), standard installer | `base.en` on the CPU, under x64 emulation |
+| ARM64 (Snapdragon), `-arm64` installer | Parakeet on the CPU, running natively |
+| Lighter CPU | `base.en` on the CPU |
 
-On ARM64 PCs the speech engine runs under x64 emulation because it has no
-native ARM64 Windows build yet. If you'd rather trade speed for accuracy,
-choose `small.en` on the Speech page.
+**Parakeet** (NVIDIA Parakeet TDT 0.6B, English) is an optional engine that
+is fast on a CPU and is the only engine in the native ARM64 build, because
+Whisper's engine has no ARM64 Windows version. Choose it on the Speech page
+in either installer. Its first use downloads about 480 MB and unpacks it, which
+takes a few minutes; after that it works offline like the Whisper models.
+Parakeet doesn't use the Speech page's word list.
+
+On ARM64 PCs, install `Wordwright-Setup-x.y.z-arm64.exe` for the native build.
 
 ## Limitations
 

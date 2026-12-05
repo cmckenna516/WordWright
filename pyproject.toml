@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "wordwright"
-version = "0.5.1"
+version = "0.7.0"
 description = "Local, hands-free dictation for Windows"
 readme = "README.md"
 license = "MIT"
@@ -12,14 +12,17 @@ license-files = ["LICENSE", "THIRD_PARTY_NOTICES.md"]
 authors = [{ name = "Charlie McKenna" }]
 requires-python = ">=3.11"
 dependencies = [
+    # Whisper (faster-whisper and its CTranslate2 engine) has no native
+    # Windows ARM64 build, so the ARM64 package ships Parakeet only.
     # PyAV 19 removed an argument still used by faster-whisper 1.2.1.
-    "av>=11,<19",
-    "faster-whisper>=1.2,<2",
+    "av>=11,<19; platform_machine != 'ARM64'",
+    "faster-whisper>=1.2,<2; platform_machine != 'ARM64'",
     "numpy>=1.26,<3",
     "Pillow>=10,<13",
     "pynput>=1.7,<2",
     "pyperclip>=1.9,<2",
     "pystray>=0.19,<1",
+    "sherpa-onnx>=2,<3",
     "sounddevice>=0.5,<1",
 ]
 

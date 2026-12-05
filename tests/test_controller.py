@@ -214,7 +214,7 @@ class AppControllerTests(unittest.TestCase):
             hotkey=FakeHotkey(),
             async_runner=ImmediateRunner(),
             monotonic=iter([1.0, 2.0]).__next__,
-            save_transcript=lambda text, seconds: events.append(("save", text)) or True,
+            save_transcript=lambda text, seconds, processing: events.append(("save", text)) or True,
         )
 
         controller.start()
@@ -227,7 +227,7 @@ class AppControllerTests(unittest.TestCase):
         status = FakeStatus()
         inserter = FakeInserter()
 
-        def fail_to_save(text, seconds):
+        def fail_to_save(text, seconds, processing):
             raise OSError("drive unavailable")
 
         controller = AppController(
@@ -261,7 +261,7 @@ class AppControllerTests(unittest.TestCase):
             hotkey=FakeHotkey(),
             async_runner=ImmediateRunner(),
             monotonic=iter([1.0, 2.0]).__next__,
-            save_transcript=lambda text, seconds: True,
+            save_transcript=lambda text, seconds, processing: True,
         )
 
         controller.start()

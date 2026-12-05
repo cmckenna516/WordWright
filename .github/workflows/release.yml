@@ -9,15 +9,28 @@ on:
       version:
         description: "Version to build, without the leading v"
         required: true
-        default: "0.5.1"
+        default: "0.7.0"
 
 permissions:
   contents: write
 
 jobs:
-  release:
-    runs-on: windows-latest
+  build:
+    name: build (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - arch: x64
+            runner: windows-latest
+            suffix: ""
+          # Native ARM64 build for Snapdragon PCs. It ships the Parakeet
+          # engine only, because Whisper's CTranslate2 has no ARM64 build.
+          - arch: arm64
+            runner: windows-11-arm
+            suffix: "-arm64"
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -26,6 +39,7 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+          architecture: ${{ matrix.arch }}
           cache: pip
 
       - name: Resolve and verify version
@@ -66,14 +80,14 @@ jobs:
 
       - name: Build Windows installer
         shell: powershell
-        run: .\packaging\build-windows.ps1 -Version "${{ steps.version.outputs.version }}"
+        run: .\packaging\build-windows.ps1 -Version "${{ steps.version.outputs.version }}" -Arch "${{ matrix.arch }}"
 
       - name: Create checksum
         id: files
         shell: powershell
         run: |
           $version = "${{ steps.version.outputs.version }}"
-          $installer = "release\Wordwright-Setup-$version.exe"
+          $installer = "release\Wordwright-Setup-$version${{ matrix.suffix }}.exe"
           $checksum = "$installer.sha256"
           $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $installer).Hash.ToLowerInvariant()
           "$hash  $(Split-Path -Leaf $installer)" | Set-Content -LiteralPath $checksum -Encoding ascii
@@ -83,22 +97,29 @@ jobs:
       - name: Upload installer artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Wordwright-Setup-${{ steps.version.outputs.version }}
+          name: Wordwright-Setup-${{ steps.version.outputs.version }}${{ matrix.suffix }}
           path: |
             ${{ steps.files.outputs.installer }}
             ${{ steps.files.outputs.checksum }}
           if-no-files-found: error
 
+  publish:
+    needs: build
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download installers
+        uses: actions/download-artifact@v4
+        with:
+          path: release
+          merge-multiple: true
+
       - name: Publish GitHub Release
-        if: github.ref_type == 'tag'
-        shell: powershell
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$env:GITHUB_REF_NAME" `
-            "${{ steps.files.outputs.installer }}" `
-            "${{ steps.files.outputs.checksum }}" `
-            --repo "$env:GITHUB_REPOSITORY" `
-            --title "Wordwright $env:GITHUB_REF_NAME" `
-            --generate-notes `
+          gh release create "$GITHUB_REF_NAME" release/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "Wordwright $GITHUB_REF_NAME" \
+            --generate-notes \
             --verify-tag

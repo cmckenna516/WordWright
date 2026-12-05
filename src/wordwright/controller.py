@@ -29,8 +29,12 @@ class AppController:
         async_runner: Callable[[Callable[[], None]], None] | None = None,
         monotonic: Callable[[], float] = time.monotonic,
         hotkey_label: Callable[[], str] = lambda: "Ctrl+Alt+Space",
-        save_transcript: Callable[[str, float], object] | None = None,
+        save_transcript: Callable[[str, float, float], object] | None = None,
+        clock: Callable[[], float] = time.perf_counter,
     ) -> None:
+        # Times transcription for Memory's time-saved figure. Kept separate
+        # from ``monotonic``, which drives shortcut debouncing.
+        self._clock = clock
         self._save_transcript = save_transcript
         self._hotkey_label = hotkey_label
         self._config = config
@@ -257,14 +261,18 @@ class AppController:
 
     def _transcribe_and_type(self, samples: np.ndarray) -> None:
         try:
+            started = self._clock()
             text = self._transcriber.transcribe(samples)
+            processing_seconds = max(0.0, self._clock() - started)
             if not text:
                 self._fail("No speech was detected.")
                 return
             with self._state_lock:
                 if self._shutting_down:
                     return
-            saved = self._save(text, samples.size / self._config.sample_rate)
+            saved = self._save(
+                text, samples.size / self._config.sample_rate, processing_seconds
+            )
             delivery = self._inserter.deliver(text)
         except Exception as exc:
             LOGGER.exception("Unable to transcribe or type")
@@ -288,11 +296,11 @@ class AppController:
             self._set_state(AppState.SUCCESS)
             self._return_to_idle_after(1.5, AppState.SUCCESS)
 
-    def _save(self, text: str, audio_seconds: float) -> bool:
+    def _save(self, text: str, audio_seconds: float, processing_seconds: float) -> bool:
         if self._save_transcript is None:
             return False
         try:
-            return bool(self._save_transcript(text, audio_seconds))
+            return bool(self._save_transcript(text, audio_seconds, processing_seconds))
         except Exception as exc:
             # Never log the transcript body, only the failure type and message.
             LOGGER.warning("Could not save to Memory (%s: %s)", type(exc).__name__, exc)

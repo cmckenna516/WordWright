@@ -7,6 +7,8 @@ from typing import Any, Callable, Sequence
 
 import numpy as np
 
+from . import parakeet
+
 LOGGER = logging.getLogger(__name__)
 
 _REQUIRED_MODEL_FILES = ("config.json", "model.bin", "tokenizer.json")
@@ -87,6 +89,9 @@ class LocalTranscriber:
             self._load_current()
 
     def _load_current(self) -> None:
+        if parakeet.is_parakeet(self._model_name):
+            self._load_parakeet()
+            return
         if self._model_factory is None:
             from faster_whisper import WhisperModel
 
@@ -113,6 +118,19 @@ class LocalTranscriber:
         # the user's first dictation. On a GPU this also surfaces missing CUDA
         # libraries here, where load() can still fall back to the CPU.
         self._warm_up(model)
+        self._model = model
+        LOGGER.info("%s ready in %.1f s", self.active_label, self._clock() - started)
+
+    def _load_parakeet(self) -> None:
+        if self._download_root is None:
+            raise RuntimeError("Parakeet needs a model folder.")
+        LOGGER.info("Loading %s", self.active_label)
+        started = self._clock()
+        folder = parakeet.ensure_model(self._download_root)
+        threads = self._cpu_threads if self._cpu_threads > 0 else 4
+        model = parakeet.ParakeetModel(folder, threads)
+        # One short pass loads the ONNX sessions before reporting ready.
+        model.transcribe(np.random.default_rng(0).normal(0, 1e-3, 16_000).astype(np.float32))
         self._model = model
         LOGGER.info("%s ready in %.1f s", self.active_label, self._clock() - started)
 
@@ -172,6 +190,13 @@ class LocalTranscriber:
         # filling quiet stretches with listed words. Only roughly the first 220
         # tokens of the list are used.
         started = self._clock()
+        if isinstance(self._model, parakeet.ParakeetModel):
+            # Parakeet has no prompt, so the custom vocabulary does not apply.
+            if not isinstance(samples, np.ndarray):
+                raise TypeError("Parakeet transcribes in-memory audio only.")
+            text = self._model.transcribe(samples)
+            self._log_timing(samples, self._clock() - started)
+            return text
         segments, _ = self._model.transcribe(
             samples,
             language="en",
@@ -194,7 +219,8 @@ class LocalTranscriber:
             return
         audio_seconds = samples.size / 16_000
         threads = f", {self._cpu_threads} threads" if self._device == "cpu" and self._cpu_threads else ""
-        threads += f", beam {self._beam_size}"
+        if not parakeet.is_parakeet(self._model_name):
+            threads += f", beam {self._beam_size}"
         LOGGER.info(
             "Transcribed %.1f s of audio in %.2f s (%.2fx real time) with %s%s",
             audio_seconds,
